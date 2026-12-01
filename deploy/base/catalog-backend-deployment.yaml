@@ -67,7 +67,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: commonurl
-                  key: ADMIN_API_BASE_URI
+                  key: FDK_HARVEST_ADMIN_HOST
             - name: RESOURCE_IDENTIFIER_HOST
               valueFrom:
                 secretKeyRef:
