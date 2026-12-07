@@ -24,27 +24,37 @@ jobs:
   deploy-prod:
     name: Deploy to prod if build is successful
     needs: [ build-catalog-backend ]
+    permissions:
+      contents: read
+      id-token: write
     uses: Informasjonsforvaltning/workflows/.github/workflows/kustomize-deploy.yaml@main
     with:
       app_name: catalog-backend
       environment: prod
       gh_environment: prod
       cluster: digdir-fdk-prod
+      workload_identity: true
     secrets:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      DIGDIR_FDK_AUTODEPLOY: ${{ secrets.DIGDIR_FDK_PROD_AUTODEPLOY }}
+      WIF_PROVIDER: ${{ secrets.DIGDIR_FDK_PROD_WIF_PROVIDER }}
+      DEPLOY_SA: ${{ secrets.DIGDIR_FDK_PROD_DEPLOY_SA }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
 
   deploy-demo:
     name: Deploy to demo if prod-deploy is successful
     needs: [ deploy-prod ]
+    permissions:
+      contents: read
+      id-token: write
     uses: Informasjonsforvaltning/workflows/.github/workflows/kustomize-deploy.yaml@main
     with:
       app_name: catalog-backend
       environment: demo
       gh_environment: demo
       cluster: digdir-fdk-dev
+      workload_identity: true
     secrets:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      DIGDIR_FDK_AUTODEPLOY: ${{ secrets.DIGDIR_FDK_DEV_AUTODEPLOY }}
+      WIF_PROVIDER: ${{ secrets.DIGDIR_FDK_DEV_WIF_PROVIDER }}
+      DEPLOY_SA: ${{ secrets.DIGDIR_FDK_DEV_DEPLOY_SA }}
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
