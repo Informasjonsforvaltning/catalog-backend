@@ -1,10 +1,12 @@
 package no.fdk.catalogbackend.resource.informationmodel.rdf
 
 import no.fdk.catalogbackend.config.ApplicationProperties
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.rdf.createRDFResponse
 import no.fdk.catalogbackend.core.service.ResourceUriService
 import no.fdk.catalogbackend.resource.informationmodel.INFORMATION_MODEL
 import no.fdk.catalogbackend.resource.informationmodel.InformationModelEntity
+import no.fdk.catalogbackend.resource.informationmodel.InformationModelVersionEntity
 import no.fdk.catalogbackend.testsupport.checkIfIsomorphicAndPrintDiff
 import no.fdk.catalogbackend.testsupport.loadTurtle
 import org.apache.jena.rdf.model.ModelFactory
@@ -56,16 +58,27 @@ class InformationModelRdfWriterTest {
         )
     }
 
-    private fun sampleEntity() = InformationModelEntity().apply {
+    private fun resource(uri: String = "http://localhost:5050/information-models/model-1") = InformationModelEntity().apply {
         id = "model-1"
         catalogId = "910244132"
-        uri = "http://localhost:5050/information-models/model-1"
+        this.uri = uri
+    }
+
+    private fun version(data: Map<String, Any?>, version: SemVer = SemVer(0, 1, 0)) = InformationModelVersionEntity().apply {
+        id = "model-1-v1"
+        resourceId = "model-1"
+        catalogId = "910244132"
+        this.version = version
+        this.data = data
+    }
+
+    private fun sampleVersion() = version(
+        version = SemVer(1, 0, 0),
         data = mapOf(
             "title" to mapOf("nb" to "Testmodell"),
             "description" to mapOf("nb" to "En beskrivelse"),
             "status" to "http://publications.europa.eu/resource/authority/product-status/PRODUCTION",
             "homepage" to "https://example.com/models/testmodell",
-            "version" to mapOf("major" to 1, "minor" to 0, "patch" to 0),
             "creator" to "https://example.com/organizations/910244132",
             "subjects" to listOf(
                 "https://www.wikidata.org/entity/Q183560",
@@ -98,23 +111,23 @@ class InformationModelRdfWriterTest {
                     "telephone" to "+47 12 34 56 78",
                 ),
             ),
-        )
-    }
+        ),
+    )
 
     @Test
     fun `serialised model is isomorphic with the golden turtle fixture`() {
         val actual = ModelFactory.createDefaultModel()
-        writer.write(actual, sampleEntity())
+        writer.write(actual, resource(), sampleVersion())
 
         assertTrue(checkIfIsomorphicAndPrintDiff(actual, loadTurtle("rdf/information_model.ttl"), "information_model", logger))
     }
 
     @Test
     fun `catalog with members is isomorphic with the golden turtle fixture`() {
-        val entity = sampleEntity()
+        val resource = resource()
         val actual = ModelFactory.createDefaultModel()
-        writer.writeCatalog(actual, entity.catalogId, listOf(entity))
-        writer.write(actual, entity)
+        writer.writeCatalog(actual, resource.catalogId, listOf(resource))
+        writer.write(actual, resource, sampleVersion())
 
         assertTrue(
             checkIfIsomorphicAndPrintDiff(
@@ -129,15 +142,11 @@ class InformationModelRdfWriterTest {
     @ParameterizedTest
     @CsvSource("1996, gYear", "1996-11, gYearMonth", "2026-03-15, date")
     fun `modified is written with the xsd type matching its precision`(value: String, xsdType: String) {
-        val entity = InformationModelEntity().apply {
-            id = "model-1"
-            catalogId = "910244132"
-            uri = "http://localhost:5050/model-1"
-            data = mapOf("title" to mapOf("nb" to "Testmodell"), "modified" to value)
-        }
+        val resource = resource(uri = "http://localhost:5050/model-1")
+        val version = version(data = mapOf("title" to mapOf("nb" to "Testmodell"), "modified" to value))
 
         val actual = ModelFactory.createDefaultModel()
-        writer.write(actual, entity)
+        writer.write(actual, resource, version)
 
         val literal = actual.listObjectsOfProperty(DCTerms.modified).toList().single().asLiteral()
         assertEquals(value, literal.lexicalForm)
@@ -146,15 +155,11 @@ class InformationModelRdfWriterTest {
 
     @Test
     fun `invalid issued and modified dates are omitted`() {
-        val entity = InformationModelEntity().apply {
-            id = "model-1"
-            catalogId = "910244132"
-            uri = "http://localhost:5050/model-1"
-            data = mapOf("title" to mapOf("nb" to "Testmodell"), "issued" to "10.01.2026", "modified" to "15.03.2026")
-        }
+        val resource = resource(uri = "http://localhost:5050/model-1")
+        val version = version(data = mapOf("title" to mapOf("nb" to "Testmodell"), "issued" to "10.01.2026", "modified" to "15.03.2026"))
 
         val actual = ModelFactory.createDefaultModel()
-        writer.write(actual, entity)
+        writer.write(actual, resource, version)
 
         assertFalse(actual.contains(null, DCTerms.issued))
         assertFalse(actual.contains(null, DCTerms.modified))
@@ -162,15 +167,11 @@ class InformationModelRdfWriterTest {
 
     @Test
     fun `serialisation is isomorphic across rdf formats`() {
-        val entity = InformationModelEntity().apply {
-            id = "model-1"
-            catalogId = "910244132"
-            uri = "http://localhost:5050/information-models/model-1"
-            data = mapOf("title" to mapOf("nb" to "Testmodell"))
-        }
+        val resource = resource(uri = "http://localhost:5050/information-models/model-1")
+        val version = version(data = mapOf("title" to mapOf("nb" to "Testmodell")))
 
         val turtleModel = ModelFactory.createDefaultModel()
-        writer.write(turtleModel, entity)
+        writer.write(turtleModel, resource, version)
         val turtle = turtleModel.createRDFResponse(Lang.TURTLE)
 
         listOf(Lang.RDFXML, Lang.JSONLD, Lang.NTRIPLES).forEach { lang ->

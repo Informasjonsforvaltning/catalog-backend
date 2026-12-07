@@ -1,8 +1,11 @@
 package no.fdk.catalogbackend.core.web
 
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.rdf.createRDFResponse
 import no.fdk.catalogbackend.resource.informationmodel.InformationModelEntity
 import no.fdk.catalogbackend.resource.informationmodel.InformationModelRepository
+import no.fdk.catalogbackend.resource.informationmodel.InformationModelVersionEntity
+import no.fdk.catalogbackend.resource.informationmodel.InformationModelVersionRepository
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.checkIfIsomorphicAndPrintDiff
 import no.fdk.catalogbackend.testsupport.jwt.Access
@@ -42,6 +45,7 @@ import kotlin.test.assertTrue
 class RDFControllerTest(
     @param:Autowired val mockMvc: MockMvc,
     @param:Autowired val informationModelRepository: InformationModelRepository,
+    @param:Autowired val informationModelVersionRepository: InformationModelVersionRepository,
 ) {
     private val logger = LoggerFactory.getLogger(javaClass)
 
@@ -57,8 +61,8 @@ class RDFControllerTest(
 
     private fun bearer() = "Bearer ${JwtToken(Access.ORG_WRITE)}"
 
-    private fun persistPublished(id: String = "model-1", published: Boolean = true): InformationModelEntity =
-        informationModelRepository.save(
+    private fun persistPublished(id: String = "model-1", published: Boolean = true): InformationModelEntity {
+        val resource = informationModelRepository.save(
             InformationModelEntity().apply {
                 this.id = id
                 catalogId = CATALOG_ID
@@ -66,12 +70,21 @@ class RDFControllerTest(
                 created = Instant.now()
                 lastModified = Instant.now()
                 uri = "http://localhost:5050/information-models/$id"
+            },
+        )
+        val version = informationModelVersionRepository.save(
+            InformationModelVersionEntity().apply {
+                this.id = "$id-v1"
+                resourceId = id
+                catalogId = CATALOG_ID
+                this.version = SemVer(1, 0, 0)
+                this.published = published
+                created = Instant.now()
                 data = mapOf(
                     "title" to mapOf("nb" to "Testmodell"),
                     "description" to mapOf("nb" to "En beskrivelse"),
                     "status" to "http://publications.europa.eu/resource/authority/product-status/PRODUCTION",
                     "homepage" to "https://example.com/models/testmodell",
-                    "version" to mapOf("major" to 1, "minor" to 0, "patch" to 0),
                     "creator" to "https://example.com/organizations/910244132",
                     "subjects" to listOf(
                         "https://www.wikidata.org/entity/Q183560",
@@ -107,6 +120,9 @@ class RDFControllerTest(
                 )
             },
         )
+        resource.latestPublishedVersionId = version.id
+        return informationModelRepository.save(resource)
+    }
 
     @Test
     fun `published information model is served as turtle isomorphic with the golden fixture`() {

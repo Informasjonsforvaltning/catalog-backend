@@ -17,6 +17,8 @@ class ResourceRegistryTest {
 
     private fun store(type: ResourceType) = mock<ResourceStore> { on { resourceType } doReturn type }
 
+    private fun versionStore(type: ResourceType) = mock<ResourceVersionStore> { on { resourceType } doReturn type }
+
     private fun metadata(type: ResourceType, pathSegment: String = type.key.lowercase()) = mock<ResourceTypeMetadata> {
         on { resourceType } doReturn type
         on { this.pathSegment } doReturn pathSegment
@@ -28,10 +30,11 @@ class ResourceRegistryTest {
 
     private fun registry(
         stores: List<ResourceStore> = listOf(store(typeA)),
+        versionStores: List<ResourceVersionStore> = listOf(versionStore(typeA)),
         metadata: List<ResourceTypeMetadata> = listOf(metadata(typeA)),
         mappers: List<ResourceMapper<*, *>> = listOf(mapper(typeA)),
         rdfWriters: List<ResourceRdfWriter> = listOf(rdfWriter(typeA)),
-    ) = ResourceRegistry(stores, metadata, mappers, rdfWriters)
+    ) = ResourceRegistry(stores, versionStores, metadata, mappers, rdfWriters)
 
     @Test
     fun `a fully registered type is resolvable`() {
@@ -39,6 +42,7 @@ class ResourceRegistryTest {
 
         assertEquals(listOf(typeA), registry.resourceTypes)
         assertEquals(typeA, registry.store(typeA).resourceType)
+        assertEquals(typeA, registry.versionStore(typeA).resourceType)
         assertEquals(typeA, registry.metadata(typeA).resourceType)
         assertEquals(typeA, registry.mapper(typeA).resourceType)
         assertEquals(typeA, registry.rdfWriter(typeA).resourceType)
@@ -55,6 +59,15 @@ class ResourceRegistryTest {
     }
 
     @Test
+    fun `a type missing its version store fails startup`() {
+        val exception = assertFailsWith<IllegalArgumentException> {
+            registry(versionStores = emptyList())
+        }
+
+        assertEquals("Incomplete resource type registration: A is missing version store", exception.message)
+    }
+
+    @Test
     fun `a type missing its rdf writer fails startup`() {
         val exception = assertFailsWith<IllegalArgumentException> {
             registry(rdfWriters = emptyList())
@@ -66,10 +79,10 @@ class ResourceRegistryTest {
     @Test
     fun `a type contributing only a mapper fails startup`() {
         val exception = assertFailsWith<IllegalArgumentException> {
-            ResourceRegistry(emptyList(), emptyList(), listOf(mapper(typeA)), emptyList())
+            ResourceRegistry(emptyList(), emptyList(), emptyList(), listOf(mapper(typeA)), emptyList())
         }
 
-        assertTrue(exception.message!!.contains("A is missing store, metadata"))
+        assertTrue(exception.message!!.contains("A is missing store, version store, metadata"))
         assertTrue(exception.message!!.contains("rdf writer"))
     }
 
@@ -87,6 +100,7 @@ class ResourceRegistryTest {
         val exception = assertFailsWith<IllegalArgumentException> {
             registry(
                 stores = listOf(store(typeA), store(typeB)),
+                versionStores = listOf(versionStore(typeA), versionStore(typeB)),
                 metadata = listOf(metadata(typeA, "shared"), metadata(typeB, "shared")),
                 mappers = listOf(mapper(typeA), mapper(typeB)),
                 rdfWriters = listOf(rdfWriter(typeA), rdfWriter(typeB)),
@@ -105,7 +119,7 @@ class ResourceRegistryTest {
 
     @Test
     fun `no registered types at all is allowed`() {
-        val registry = ResourceRegistry(emptyList(), emptyList(), emptyList(), emptyList())
+        val registry = ResourceRegistry(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
         assertTrue(registry.resourceTypes.isEmpty())
         assertTrue(registry.stores().isEmpty())
@@ -120,6 +134,7 @@ class ResourceRegistryTest {
         }
         val registry = ResourceRegistry(
             listOf(storeA, store(typeB)),
+            listOf(versionStore(typeA), versionStore(typeB)),
             listOf(metadata(typeA), metadata(typeB)),
             listOf(mapper(typeA), mapper(typeB)),
             listOf(rdfWriter(typeA), rdfWriter(typeB)),

@@ -2,6 +2,7 @@ package no.fdk.catalogbackend.resource.informationmodel.rdf
 
 import no.fdk.catalogbackend.config.ApplicationProperties
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
+import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.rdf.addContactPoints
 import no.fdk.catalogbackend.core.rdf.safeAddFlexibleDateLiteral
 import no.fdk.catalogbackend.core.rdf.safeAddLinkedProperties
@@ -47,18 +48,18 @@ class InformationModelRdfWriter(
         }
     }
 
-    override fun write(model: Model, entity: CatalogResourceEntity) {
+    override fun write(model: Model, resource: CatalogResourceEntity, version: ResourceVersionEntity) {
         model.setNsPrefix("modelldcatno", MODELLDCATNO.URI)
         model.setNsPrefix("adms", ADMS.URI)
         model.setNsPrefix("owl", OWL.getURI())
 
-        val values = objectMapper.convertValue(entity.data ?: emptyMap<String, Any?>(), InformationModelValues::class.java)
-        val organizationUri = organizationUri(entity.catalogId)
-        val resourceUri = entity.uri ?: resourceUriService.resourceUri(INFORMATION_MODEL, entity.id)
+        val values = objectMapper.convertValue(version.data ?: emptyMap<String, Any?>(), InformationModelValues::class.java)
+        val organizationUri = organizationUri(resource.catalogId)
+        val resourceUri = resource.uri ?: resourceUriService.resourceUri(INFORMATION_MODEL, resource.id)
 
         model.safeCreateResource(organizationUri)
             .addProperty(RDF.type, FOAF.Agent)
-            .addProperty(DCTerms.identifier, entity.catalogId)
+            .addProperty(DCTerms.identifier, resource.catalogId)
 
         model.safeCreateResource(resourceUri)
             .addProperty(RDF.type, MODELLDCATNO.InformationModel)
@@ -67,7 +68,7 @@ class InformationModelRdfWriter(
             .safeAddLocalizedString(DCTerms.description, values.description)
             .safeAddLinkedProperty(ADMS.status, values.status)
             .safeAddLinkedProperty(FOAF.homepage, values.homepage)
-            .safeAddStringLiteral(OWL.versionInfo, values.version?.toString())
+            .safeAddStringLiteral(OWL.versionInfo, version.version.toString())
             .safeAddLinkedProperty(DCTerms.creator, values.creator)
             .safeAddLinkedProperties(DCTerms.subject, values.subjects)
             .safeAddRelations(values.relations)

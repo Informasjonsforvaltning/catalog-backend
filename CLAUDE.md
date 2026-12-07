@@ -49,52 +49,76 @@ no.fdk.catalogbackend
 - Resource types must not depend on each other
 - Only `resource..` may declare `@Entity` / `@Table`
 - Controllers live in `core.web` or `resource..`
-- Core reaches storage through `ResourceStore`, never `*Repository`
+- Core reaches storage through `ResourceStore` / `ResourceVersionStore`, never `*Repository`
 
 Core owns CRUD/patch/publish/RDF *pipelines*. Features own meaning: domain fields, validation, RDF vocabulary/mapping, harvest metadata (`ResourceTypeMetadata`), and the physical table.
 
 `ResourceType` is a value class (`ResourceType("INFORMATION_MODEL")`), declared as a constant in the feature package — **not** an enum in core. Adding a type requires **zero core edits**.
 
-Startup: `ResourceRegistry` fails fast if a type is missing store / metadata / mapper / RDF writer, or if two types claim the same `pathSegment`.
+Startup: `ResourceRegistry` fails fast if a type is missing store / version store / metadata / mapper / RDF writer, or if two types claim the same `pathSegment`.
 
-## Canonical core column block
+## Canonical tables: identity + versions
 
-Every resource-type table **must** start from this block (timestamps are `WITH TIME ZONE` — Hibernate maps `Instant` to `TIMESTAMP_UTC`):
+Every resource type has **two** tables. The identity table holds what is the same for every version (stable id, catalog, URI, created) plus lifecycle state; it has **no** content column. The version table holds all content, one row per version. Timestamps are `WITH TIME ZONE` — Hibernate maps `Instant` to `TIMESTAMP_UTC`.
 
 ```sql
-CREATE TABLE <table_name> (
+CREATE TABLE <table> (
+    id                          VARCHAR(255) NOT NULL PRIMARY KEY,   -- stable public id
+    catalog_id                  VARCHAR(50)  NOT NULL,
+    published                   BOOLEAN      NOT NULL DEFAULT FALSE, -- visible/harvested; false = never published or withdrawn
+    published_date              TIMESTAMP WITH TIME ZONE,            -- first publish of any version
+    created                     TIMESTAMP WITH TIME ZONE NOT NULL,
+    last_modified               TIMESTAMP WITH TIME ZONE,
+    uri                         VARCHAR(500),                        -- stable public URI
+    latest_published_version_id VARCHAR(255)                         -- version served on the public RDF routes
+);
+CREATE INDEX idx_<table>_catalog_id ON <table> (catalog_id);
+CREATE INDEX idx_<table>_catalog_published ON <table> (catalog_id, published);
+
+CREATE TABLE <table>_versions (
     id             VARCHAR(255) NOT NULL PRIMARY KEY,
-    catalog_id     VARCHAR(50)  NOT NULL,
-    published      BOOLEAN      NOT NULL DEFAULT FALSE,
-    published_date TIMESTAMP WITH TIME ZONE,
+    resource_id    VARCHAR(255) NOT NULL REFERENCES <table> (id) ON DELETE CASCADE,
+    catalog_id     VARCHAR(50)  NOT NULL,                            -- copied from the resource, never changed
+    version_major  INT          NOT NULL,
+    version_minor  INT          NOT NULL,
+    version_patch  INT          NOT NULL,
+    published      BOOLEAN      NOT NULL DEFAULT FALSE,              -- this version has been published
+    published_date TIMESTAMP WITH TIME ZONE,                         -- first publish of this version
     created        TIMESTAMP WITH TIME ZONE NOT NULL,
     last_modified  TIMESTAMP WITH TIME ZONE,
-    uri            VARCHAR(500),
-    data           JSONB
+    data           JSONB,                                            -- all content
+    CONSTRAINT uq_<table>_versions_number UNIQUE (resource_id, version_major, version_minor, version_patch)
 );
-CREATE INDEX idx_<table_name>_catalog_id ON <table_name> (catalog_id);
-CREATE INDEX idx_<table_name>_catalog_published ON <table_name> (catalog_id, published);
+CREATE UNIQUE INDEX uq_<table>_versions_one_open ON <table>_versions (resource_id);  -- one version per resource, for now
+CREATE INDEX idx_<table>_versions_resource_published ON <table>_versions (resource_id, published);
+CREATE INDEX idx_<table>_versions_catalog_id ON <table>_versions (catalog_id);
+ALTER TABLE <table> ADD CONSTRAINT fk_<table>_latest_published
+    FOREIGN KEY (latest_published_version_id) REFERENCES <table>_versions (id);
 ```
 
-`publishedDate` is the instant of the **first** successful publish; it is retained across unpublish/republish. Postgres `timestamptz` is microsecond-precision — writers truncate `Instant.now()` to micros before persist.
+- The **current** version is the highest version number; it is what the JSON API reads and patches. Register creates `0.1.0` unless the mapper's `versionOf(values)` supplies one.
+- Publish marks the current version published and points `latest_published_version_id` at it. Unpublish only clears the resource's `published`; versions and the pointer are kept.
+- `publishedDate` (on both tables) is the instant of the **first** publish; it is retained across unpublish/republish.
+- Postgres `timestamptz` is microsecond-precision — core truncates `Instant.now()` to micros before persist (`CatalogResourceService.now()`).
+- The version number lives in the three INT columns, never in `data`.
 
-Type-specific columns/indexes may be added after this block. `@MappedSuperclass CatalogResourceEntity` plus `ddl-auto: validate` catches type drift at startup.
+Type-specific columns/indexes may be added after these blocks. `@MappedSuperclass CatalogResourceEntity` / `ResourceVersionEntity` plus `ddl-auto: validate` catch type drift at startup.
 
 ## Adding a resource type
 
-Checklist — one package, one migration, zero core edits:
+Checklist — one package, one migration (two tables), zero core edits:
 
 1. Create `resource/<type>/` (and optionally `resource/<type>/rdf/`).
 2. Declare `val MY_TYPE = ResourceType("MY_TYPE")` in that package.
-3. Add Flyway migration `V<n>__create_<table>.sql` (in `src/main/resources/db/migration`, `n ≥ 2`) using the canonical column block above. Test-only tables live in `src/test/resources/db/test-migration` and use versions below `V1` (`V0_<n>__…`) so they never collide with production migrations.
-4. Persistence (four declarative lines):
-   - `@Entity @Table` entity extending `CatalogResourceEntity`
-   - repository extending `CatalogResourceRepository<Entity>`
-   - `@Component` store extending `JpaResourceStore<Entity>(MY_TYPE, repository, Entity::class, ::Entity)`
+3. Add Flyway migration `V<n>__create_<table>.sql` (in `src/main/resources/db/migration`, `n ≥ 2`) using the canonical identity and version blocks above. Test-only tables live in `src/test/resources/db/test-migration` and use versions below `V1` (`V0_<n>__…`) so they never collide with production migrations.
+4. Persistence (declarative lines, identity and version side by side):
+   - `@Entity @Table` entity extending `CatalogResourceEntity`, and one extending `ResourceVersionEntity`
+   - repositories extending `CatalogResourceRepository<Entity>` and `ResourceVersionRepository<VersionEntity>`
+   - `@Component` stores extending `JpaResourceStore<Entity>(MY_TYPE, repository, Entity::class, ::Entity)` and `JpaResourceVersionStore<VersionEntity>(MY_TYPE, repository, VersionEntity::class, ::VersionEntity)`
 5. Implement beans:
    - `ResourceTypeMetadata` — `pathSegment`, `dataSourceType`, `harvestDataType`
-   - `ResourceMapper<Values, Dto>` — jsonb payload ↔ DTO
-   - `ResourceRdfWriter` — write published entities into a Jena `Model` (URI resources, not blank nodes, for catalog and resource)
+   - `ResourceMapper<Values, Dto>` — version jsonb payload (+ identity and version number) ↔ DTO
+   - `ResourceRdfWriter` — write a resource's published version into a Jena `Model` (URI resources, not blank nodes, for catalog and resource)
 6. Thin `@RestController` under `/catalogs/{catalogId}/{pathSegment}` that delegates to `CatalogResourceOperations` (CRUD + publish/unpublish). Do **not** extend a Spring MVC base class for `@PreAuthorize` — use delegation.
 7. Golden RDF fixtures under `src/test/resources` and isomorphism tests; contract/auth tests as needed.
 8. Run `mvn clean verify`. If a contribution is missing, `ResourceRegistry` fails at context startup.
@@ -104,7 +128,7 @@ Publish/harvest wiring is automatic: first publish in a catalog for that type cr
 ### Public RDF routes
 
 - Catalog graph: `GET /graphs/catalogs/{catalogId}/{pathSegment}`
-- Resource graph: `GET /graphs/{pathSegment}/{id}`
+- Resource graph: `GET /graphs/{pathSegment}/{id}` (the latest published version, under the stable URI)
 
 Minted identifier IRIs use `application.resourceIdentifierHost` plus the type's `pathSegment` — not the `/graphs` API base.
 
