@@ -9,11 +9,13 @@ import org.springframework.stereotype.Component
 @Component
 class ResourceRegistry(
     stores: List<ResourceStore>,
+    versionStores: List<ResourceVersionStore>,
     metadata: List<ResourceTypeMetadata>,
     mappers: List<ResourceMapper<*, *>>,
     rdfWriters: List<ResourceRdfWriter>,
 ) {
     private val storesByType = stores.indexUnique("store") { it.resourceType }
+    private val versionStoresByType = versionStores.indexUnique("version store") { it.resourceType }
     private val metadataByType = metadata.indexUnique("metadata") { it.resourceType }
     private val mappersByType = mappers.indexUnique("mapper") { it.resourceType }
     private val rdfWritersByType = rdfWriters.indexUnique("rdf writer") { it.resourceType }
@@ -31,11 +33,12 @@ class ResourceRegistry(
     val resourceTypes: List<ResourceType> = storesByType.keys.sortedBy { it.key }
 
     init {
-        val declared = storesByType.keys + metadataByType.keys + mappersByType.keys + rdfWritersByType.keys
+        val declared = storesByType.keys + versionStoresByType.keys + metadataByType.keys + mappersByType.keys + rdfWritersByType.keys
         val incomplete = declared
             .associateWith { type ->
                 listOfNotNull(
                     "store".takeUnless { storesByType.containsKey(type) },
+                    "version store".takeUnless { versionStoresByType.containsKey(type) },
                     "metadata".takeUnless { metadataByType.containsKey(type) },
                     "mapper".takeUnless { mappersByType.containsKey(type) },
                     "rdf writer".takeUnless { rdfWritersByType.containsKey(type) },
@@ -49,6 +52,8 @@ class ResourceRegistry(
     }
 
     fun store(resourceType: ResourceType): ResourceStore = storesByType.require(resourceType, "store")
+
+    fun versionStore(resourceType: ResourceType): ResourceVersionStore = versionStoresByType.require(resourceType, "version store")
 
     fun metadata(resourceType: ResourceType): ResourceTypeMetadata = metadataByType.require(resourceType, "metadata")
 

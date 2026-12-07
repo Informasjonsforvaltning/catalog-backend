@@ -5,16 +5,39 @@ import no.fdk.catalogbackend.core.model.LocalizedStrings
 import no.fdk.catalogbackend.core.model.ResourceRelation
 import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
+import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.time.Instant
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 @Tag("unit")
 class InformationModelMapperTest {
     private val mapper = InformationModelMapper(jacksonObjectMapper())
+
+    private fun resource() = object : CatalogResourceEntity() {}.apply {
+        id = "model-1"
+        catalogId = "910244132"
+        created = Instant.parse("2026-01-01T00:00:00Z")
+    }
+
+    private fun version() = object : ResourceVersionEntity() {}.apply {
+        id = "model-1-v1"
+        resourceId = "model-1"
+        catalogId = "910244132"
+        created = Instant.parse("2026-01-01T00:00:00Z")
+    }
+
+    @Test
+    fun `the version number is kept out of the payload and stored in the version columns`() {
+        val values = InformationModelValues(title = LocalizedStrings(nb = "Model"), version = SemVer(2, 0, 1))
+
+        assertFalse(mapper.toPayload(values).containsKey("version"))
+        assertEquals(SemVer(2, 0, 1), mapper.versionOf(values))
+    }
 
     @Test
     fun `payload round trips through jsonb shaped map and back to dto`() {
@@ -59,17 +82,17 @@ class InformationModelMapperTest {
             modified = "2026-03-15",
         )
 
-        val entity = object : CatalogResourceEntity() {}.apply {
-            id = "model-1"
-            catalogId = "910244132"
+        val resource = resource().apply {
             published = false
-            created = Instant.parse("2026-01-01T00:00:00Z")
             lastModified = Instant.parse("2026-01-02T00:00:00Z")
             uri = "http://example.com/model-1"
+        }
+        val version = version().apply {
             data = mapper.toPayload(values)
+            mapper.versionOf(values)?.let { this.version = it }
         }
 
-        val dto = mapper.toDto(entity)
+        val dto = mapper.toDto(resource, version)
 
         assertEquals("model-1", dto.id)
         assertEquals("910244132", dto.catalogId)
@@ -128,20 +151,13 @@ class InformationModelMapperTest {
 
     @Test
     fun `null payload becomes an empty values object`() {
-        val entity = object : CatalogResourceEntity() {}.apply {
-            id = "model-1"
-            catalogId = "910244132"
-            created = Instant.parse("2026-01-01T00:00:00Z")
-            data = null
-        }
-
-        val dto = mapper.toDto(entity)
+        val dto = mapper.toDto(resource(), version().apply { data = null })
 
         assertNull(dto.title)
         assertNull(dto.description)
         assertNull(dto.contactPoints)
         assertNull(dto.status)
-        assertNull(dto.version)
+        assertEquals(SemVer(0, 1, 0), dto.version)
         assertNull(dto.creator)
         assertNull(dto.subjects)
         assertNull(dto.relations)

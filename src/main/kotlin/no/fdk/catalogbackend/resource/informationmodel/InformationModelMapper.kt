@@ -1,6 +1,8 @@
 package no.fdk.catalogbackend.resource.informationmodel
 
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
+import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.spi.ResourceMapper
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
@@ -9,26 +11,31 @@ import tools.jackson.databind.ObjectMapper
 class InformationModelMapper(private val objectMapper: ObjectMapper) : ResourceMapper<InformationModelValues, InformationModelDto> {
     override val resourceType = INFORMATION_MODEL
 
-    override fun toPayload(values: InformationModelValues): Map<String, Any?> =
-        objectMapper.convertValue(values, Map::class.java).mapKeys { it.key.toString() }.mapValues { it.value }
+    /** The version number is stored in core's version columns, so it is left out of the payload. */
+    override fun toPayload(values: InformationModelValues): Map<String, Any?> = objectMapper.convertValue(values, Map::class.java)
+        .mapKeys { it.key.toString() }
+        .mapValues { it.value }
+        .minus(VERSION_KEY)
 
-    override fun toDto(entity: CatalogResourceEntity): InformationModelDto {
-        val values = objectMapper.convertValue(entity.data ?: emptyMap<String, Any?>(), InformationModelValues::class.java)
+    override fun versionOf(values: InformationModelValues): SemVer? = values.version
+
+    override fun toDto(resource: CatalogResourceEntity, version: ResourceVersionEntity): InformationModelDto {
+        val values = objectMapper.convertValue(version.data ?: emptyMap<String, Any?>(), InformationModelValues::class.java)
 
         return InformationModelDto(
-            id = entity.id,
-            catalogId = entity.catalogId,
-            published = entity.published,
-            publishedDate = entity.publishedDate,
-            created = entity.created,
-            lastModified = entity.lastModified,
-            uri = entity.uri,
+            id = resource.id,
+            catalogId = resource.catalogId,
+            published = resource.published,
+            publishedDate = resource.publishedDate,
+            created = resource.created,
+            lastModified = resource.lastModified,
+            uri = resource.uri,
             title = values.title,
             description = values.description,
             contactPoints = values.contactPoints,
             status = values.status,
             homepage = values.homepage,
-            version = values.version,
+            version = version.version,
             creator = values.creator,
             subjects = values.subjects,
             relations = values.relations,
@@ -52,4 +59,8 @@ class InformationModelMapper(private val objectMapper: ObjectMapper) : ResourceM
         issued = dto.issued,
         modified = dto.modified,
     )
+
+    private companion object {
+        const val VERSION_KEY = "version"
+    }
 }

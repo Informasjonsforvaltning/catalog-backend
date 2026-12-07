@@ -1,10 +1,13 @@
 package no.fdk.catalogbackend.core.spi
 
 import no.fdk.catalogbackend.core.model.ResourceType
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
+import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 
 /**
- * Translates between a type's public shape and the opaque `jsonb` payload core stores.
+ * Translates between a type's public shape and what core stores: a resource identity plus one version,
+ * whose content is an opaque `jsonb` payload.
  *
  * @param V the write payload accepted from clients
  * @param D the response shape, adding server-owned fields
@@ -12,9 +15,13 @@ import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 interface ResourceMapper<V : Any, D : Any> {
     val resourceType: ResourceType
 
+    /** The version content, without the version number (which core stores in its own columns). */
     fun toPayload(values: V): Map<String, Any?>
 
-    fun toDto(entity: CatalogResourceEntity): D
+    /** The version number a client asked for, or null to let core keep or assign one. */
+    fun versionOf(values: V): SemVer? = null
+
+    fun toDto(resource: CatalogResourceEntity, version: ResourceVersionEntity): D
 
     /** Strips server-owned fields from a DTO. */
     fun toValues(dto: D): V

@@ -42,13 +42,6 @@ class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry) {
     }
 
     @Test
-    fun `a jsonb payload of null round trips as null`() {
-        persist("resource-1")
-
-        assertNull(store().findById(catalogId, "resource-1")?.data)
-    }
-
-    @Test
     fun `hasPublished is false until something is published in that catalog`() {
         persist("resource-1", published = false)
 

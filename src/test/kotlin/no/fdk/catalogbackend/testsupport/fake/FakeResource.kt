@@ -6,6 +6,9 @@ import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.CatalogResourceRepository
 import no.fdk.catalogbackend.core.persistence.JpaResourceStore
+import no.fdk.catalogbackend.core.persistence.JpaResourceVersionStore
+import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
+import no.fdk.catalogbackend.core.persistence.ResourceVersionRepository
 import no.fdk.catalogbackend.core.service.ResourceUriService
 import no.fdk.catalogbackend.core.spi.ResourceMapper
 import no.fdk.catalogbackend.core.spi.ResourceRdfWriter
@@ -30,6 +33,21 @@ interface FakeResourceRepository : CatalogResourceRepository<FakeResourceEntity>
 @Component
 class FakeResourceStore(repository: FakeResourceRepository) :
     JpaResourceStore<FakeResourceEntity>(FAKE_RESOURCE, repository, FakeResourceEntity::class, ::FakeResourceEntity)
+
+@Entity
+@Table(name = "fake_resource_versions")
+class FakeResourceVersionEntity : ResourceVersionEntity()
+
+interface FakeResourceVersionRepository : ResourceVersionRepository<FakeResourceVersionEntity>
+
+@Component
+class FakeResourceVersionStore(repository: FakeResourceVersionRepository) :
+    JpaResourceVersionStore<FakeResourceVersionEntity>(
+        FAKE_RESOURCE,
+        repository,
+        FakeResourceVersionEntity::class,
+        ::FakeResourceVersionEntity,
+    )
 
 @Component
 class FakeResourceMetadata : ResourceTypeMetadata {
@@ -56,13 +74,13 @@ class FakeResourceMapper : ResourceMapper<FakeValues, FakeDto> {
 
     override fun toPayload(values: FakeValues): Map<String, Any?> = mapOf("title" to values.title, "description" to values.description)
 
-    override fun toDto(entity: CatalogResourceEntity): FakeDto = FakeDto(
-        id = entity.id,
-        catalogId = entity.catalogId,
-        published = entity.published,
-        publishedDate = entity.publishedDate,
-        title = entity.data?.get("title") as String?,
-        description = entity.data?.get("description") as String?,
+    override fun toDto(resource: CatalogResourceEntity, version: ResourceVersionEntity): FakeDto = FakeDto(
+        id = resource.id,
+        catalogId = resource.catalogId,
+        published = resource.published,
+        publishedDate = resource.publishedDate,
+        title = version.data?.get("title") as String?,
+        description = version.data?.get("description") as String?,
     )
 
     override fun toValues(dto: FakeDto): FakeValues = FakeValues(title = dto.title, description = dto.description)
@@ -84,8 +102,8 @@ class FakeResourceRdfWriter(private val resourceUriService: ResourceUriService) 
         }
     }
 
-    override fun write(model: Model, entity: CatalogResourceEntity) {
-        val resourceUri = entity.uri ?: resourceUriService.resourceUri(FAKE_RESOURCE, entity.id)
+    override fun write(model: Model, resource: CatalogResourceEntity, version: ResourceVersionEntity) {
+        val resourceUri = resource.uri ?: resourceUriService.resourceUri(FAKE_RESOURCE, resource.id)
         model.createResource(resourceUri)
             .addProperty(RDF.type, ResourceFactory.createResource("https://example.com/ns#FakeResource"))
     }
