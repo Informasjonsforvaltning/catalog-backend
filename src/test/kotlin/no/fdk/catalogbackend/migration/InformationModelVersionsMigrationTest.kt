@@ -14,7 +14,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /**
- * Seeds information models at V1 and checks that V2 moves their content into one version each.
+ * Seeds information models at V1, migrates to the latest version, and checks that V2 moved their content
+ * into one version each and V3 dropped the identity table's content column.
  * Runs against its own container so the Spring test database is never migrated partially.
  */
 @Tag("integration")
@@ -43,7 +44,7 @@ class InformationModelVersionsMigrationTest {
                 )
             }
         }
-        flyway("2").migrate()
+        flyway("latest").migrate()
     }
 
     @AfterAll
@@ -151,6 +152,15 @@ class InformationModelVersionsMigrationTest {
                     rs.next()
                     assertEquals(4, rs.getInt(1))
                 }
+            }
+        }
+    }
+
+    @Test
+    fun `the identity table no longer has a content column`() {
+        connection().use { conn ->
+            conn.metaData.getColumns(null, null, "information_models", "data").use { rs ->
+                assertEquals(false, rs.next())
             }
         }
     }
