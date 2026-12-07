@@ -86,7 +86,7 @@ Checklist — one package, one migration, zero core edits:
 
 1. Create `resource/<type>/` (and optionally `resource/<type>/rdf/`).
 2. Declare `val MY_TYPE = ResourceType("MY_TYPE")` in that package.
-3. Add Flyway migration `V<n>__create_<table>.sql` using the canonical column block above.
+3. Add Flyway migration `V<n>__create_<table>.sql` (in `src/main/resources/db/migration`, `n ≥ 2`) using the canonical column block above. Test-only tables live in `src/test/resources/db/test-migration` and use versions below `V1` (`V0_<n>__…`) so they never collide with production migrations.
 4. Persistence (four declarative lines):
    - `@Entity @Table` entity extending `CatalogResourceEntity`
    - repository extending `CatalogResourceRepository<Entity>`
