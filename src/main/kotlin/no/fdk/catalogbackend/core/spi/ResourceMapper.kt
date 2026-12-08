@@ -23,6 +23,11 @@ interface ResourceMapper<V : Any, D : Any> {
 
     fun toDto(resource: CatalogResourceEntity, version: ResourceVersionEntity): D
 
+    /**
+     * JSON Patch paths that may still change on an archived version, e.g. internal working fields.
+     */
+    val mutableAfterArchivePaths: Set<String> get() = emptySet()
+
     /** Strips server-owned fields from a DTO. */
     fun toValues(dto: D): V
 }

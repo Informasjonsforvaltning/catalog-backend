@@ -13,4 +13,10 @@ interface ResourceTypeMetadata {
 
     /** harvest-admin data type, e.g. `informationmodel`. */
     val harvestDataType: String
+
+    /**
+     * Whether versions of this type can be archived. An archivable type archives a version when it is published
+     * and needs to create a new version befor edit, a non-archivable type keeps editing its one version.
+     */
+    val archivable: Boolean get() = false
 }

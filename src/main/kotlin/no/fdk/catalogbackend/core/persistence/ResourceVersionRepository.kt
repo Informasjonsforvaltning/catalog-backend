@@ -16,4 +16,6 @@ interface ResourceVersionRepository<T : ResourceVersionEntity> : JpaRepository<T
     fun findAllByResourceIdIn(resourceIds: Collection<String>): List<T>
 
     fun findByIdAndCatalogId(id: String, catalogId: String): T?
+
+    fun existsByResourceIdAndArchivedIsTrue(resourceId: String): Boolean
 }

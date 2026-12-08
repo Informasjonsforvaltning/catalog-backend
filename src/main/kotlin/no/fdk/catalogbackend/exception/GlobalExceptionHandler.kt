@@ -17,6 +17,9 @@ class GlobalExceptionHandler {
         ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.message)
 
     @ExceptionHandler
+    fun handleConflictException(ex: ConflictException): ProblemDetail = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.message)
+
+    @ExceptionHandler
     fun handleInternalServerErrorException(ex: InternalServerErrorException): ProblemDetail =
         ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, ex.message)
 

@@ -48,13 +48,27 @@ class CatalogResourceOperations(
         dtoClass: Class<D>,
         validate: (V) -> Unit = {},
     ): D {
-        val current = mapper.toDto(service.findCurrent(resourceType, catalogId, id))
-        val patched = patchService.patch(current, operations, dtoClass)
+        val current = service.findCurrent(resourceType, catalogId, id)
+        val allowedPaths = if (current.version.archived) mapper.mutableAfterArchivePaths else null
+        val patched = patchService.patch(mapper.toDto(current), operations, dtoClass, allowedPaths)
         val values = mapper.toValues(patched)
         validate(values)
         val updated = service.update(resourceType, catalogId, id, mapper.toPayload(values), mapper.versionOf(values))
-        publicationService.triggerHarvestIfPublished(resourceType, catalogId, updated.resource.published)
+        publicationService.triggerHarvestIfPublished(resourceType, catalogId, updated.changesPublicRdf())
         return mapper.toDto(updated)
+    }
+
+    fun <V : Any, D : Any> archive(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V, D>): D =
+        mapper.toDto(service.archive(resourceType, catalogId, id))
+
+    /** Creates the next version of an archivable type's resource, see [CatalogResourceService.createVersion]. */
+    fun createVersion(resourceType: ResourceType, catalogId: String, pathSegment: String, id: String): ResponseEntity<Void> {
+        val created = service.createVersion(resourceType, catalogId, id)
+        return ResponseEntity.created(URI.create("/catalogs/$catalogId/$pathSegment/$id/versions/${created.version.id}")).build()
+    }
+
+    fun deleteVersion(resourceType: ResourceType, catalogId: String, id: String, versionId: String) {
+        service.deleteVersion(resourceType, catalogId, id, versionId)
     }
 
     fun <V : Any, D : Any> publish(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V, D>): D =
@@ -66,6 +80,10 @@ class CatalogResourceOperations(
     fun delete(resourceType: ResourceType, catalogId: String, id: String) {
         service.delete(resourceType, catalogId, id)
     }
+
+    /** Whether an edit to this version shows up on the public RDF routes, so harvest should run. */
+    private fun VersionedResource.changesPublicRdf(): Boolean =
+        resource.published && resource.latestPublishedVersionId == version.id && !version.archived
 
     private fun <V : Any, D : Any> ResourceMapper<V, D>.toDto(versioned: VersionedResource): D =
         toDto(versioned.resource, versioned.version)

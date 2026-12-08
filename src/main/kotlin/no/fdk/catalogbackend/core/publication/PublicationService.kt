@@ -1,6 +1,7 @@
 package no.fdk.catalogbackend.core.publication
 
 import no.fdk.catalogbackend.core.model.ResourceType
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.core.service.VersionedResource
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
@@ -20,8 +21,9 @@ class PublicationService(
     fun publish(resourceType: ResourceType, catalogId: String, id: String): VersionedResource {
         val store = registry.store(resourceType)
         val resource = catalogResourceService.findById(resourceType, catalogId, id)
+        val version = catalogResourceService.currentVersion(resourceType, resource)
 
-        if (resource.published) {
+        if (resource.published && resource.latestPublishedVersionId == version.id) {
             throw BadRequestException("Resource $id in catalog $catalogId is already published")
         }
 
@@ -29,10 +31,13 @@ class PublicationService(
         val isFirstPublishInCatalog = !store.hasPublished(catalogId)
         val now = CatalogResourceService.now()
 
-        val version = catalogResourceService.currentVersion(resourceType, resource).apply {
-            published = true
-            if (publishedDate == null) publishedDate = now
+        if (registry.metadata(resourceType).archivable && !version.archived) {
+            if (version.versionMajor == 0) version.version = FIRST_PUBLISHED_VERSION
+            version.archived = true
         }
+        version.published = true
+        if (version.publishedDate == null) version.publishedDate = now
+        version.lastModified = now
         val savedVersion = registry.versionStore(resourceType).save(version)
 
         resource.published = true
@@ -84,5 +89,9 @@ class PublicationService(
         if (published) {
             eventPublisher.publishEvent(HarvestCatalogEvent(resourceType = resourceType, catalogId = catalogId))
         }
+    }
+
+    private companion object {
+        val FIRST_PUBLISHED_VERSION = SemVer(1, 0, 0)
     }
 }

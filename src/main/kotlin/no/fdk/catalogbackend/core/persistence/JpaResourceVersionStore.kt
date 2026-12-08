@@ -42,7 +42,11 @@ abstract class JpaResourceVersionStore<T : ResourceVersionEntity>(
     override fun findByIds(versionIds: Collection<String>): List<ResourceVersionEntity> =
         if (versionIds.isEmpty()) emptyList() else repository.findAllById(versionIds)
 
+    override fun hasArchived(resourceId: String): Boolean = repository.existsByResourceIdAndArchivedIsTrue(resourceId)
+
     override fun save(entity: ResourceVersionEntity): ResourceVersionEntity = repository.save(entity.narrow())
+
+    override fun delete(entity: ResourceVersionEntity) = repository.delete(entity.narrow())
 
     override fun newVersion(): ResourceVersionEntity = factory()
 

@@ -22,7 +22,12 @@ interface ResourceVersionStore {
 
     fun findByIds(versionIds: Collection<String>): List<ResourceVersionEntity>
 
+    /** Whether any version of the resource is archived. */
+    fun hasArchived(resourceId: String): Boolean
+
     fun save(entity: ResourceVersionEntity): ResourceVersionEntity
+
+    fun delete(entity: ResourceVersionEntity)
 
     /** Core cannot instantiate a concrete entity, so the type supplies the factory. */
     fun newVersion(): ResourceVersionEntity
