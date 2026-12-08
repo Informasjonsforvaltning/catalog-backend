@@ -41,13 +41,34 @@ class JsonPatchServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["/id", "/catalogId", "/created", "/lastModified", "/published", "/publishedDate", "/uri"])
+    @ValueSource(strings = ["/id", "/catalogId", "/created", "/lastModified", "/published", "/publishedDate", "/uri", "/archived"])
     fun `operations on server-owned paths are rejected`(path: String) {
         val exception = assertFailsWith<BadRequestException> {
             service.patch(original, listOf(JsonPatchOperation(OpEnum.REPLACE, path, "anything")))
         }
 
         assertEquals("Patch operations on immutable path(s) $path are not allowed.", exception.message)
+    }
+
+    @Test
+    fun `an allow-list admits only the listed paths and their children`() {
+        val allowed = setOf("/keywords")
+
+        val patched = service.patch(original, listOf(JsonPatchOperation(OpEnum.ADD, "/keywords/-", "b")), Target::class.java, allowed)
+
+        assertEquals(listOf("a", "b"), patched.keywords)
+
+        val exception = assertFailsWith<BadRequestException> {
+            service.patch(original, listOf(JsonPatchOperation(OpEnum.REPLACE, "/title", "Changed")), Target::class.java, allowed)
+        }
+        assertEquals("Path(s) /title cannot be changed on an archived version.", exception.message)
+    }
+
+    @Test
+    fun `an empty allow-list refuses every change`() {
+        assertFailsWith<BadRequestException> {
+            service.patch(original, listOf(JsonPatchOperation(OpEnum.ADD, "/keywords/-", "b")), Target::class.java, emptySet())
+        }
     }
 
     @Test

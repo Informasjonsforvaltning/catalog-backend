@@ -85,6 +85,7 @@ CREATE TABLE <table>_versions (
     version_patch  INT          NOT NULL,
     published      BOOLEAN      NOT NULL DEFAULT FALSE,              -- this version has been published
     published_date TIMESTAMP WITH TIME ZONE,                         -- first publish of this version
+    archived       BOOLEAN      NOT NULL DEFAULT FALSE,              -- frozen; never reset, survives unpublish
     created        TIMESTAMP WITH TIME ZONE NOT NULL,
     last_modified  TIMESTAMP WITH TIME ZONE,
     data           JSONB,                                            -- all content
@@ -93,7 +94,7 @@ CREATE TABLE <table>_versions (
     CONSTRAINT fk_<table>_versions_resource                                    -- version's catalog_id must match its resource's
         FOREIGN KEY (resource_id, catalog_id) REFERENCES <table> (id, catalog_id) ON DELETE CASCADE
 );
-CREATE UNIQUE INDEX uq_<table>_versions_one_open ON <table>_versions (resource_id);  -- one version per resource, for now
+CREATE UNIQUE INDEX uq_<table>_versions_one_open ON <table>_versions (resource_id) WHERE NOT archived;  -- at most one open version
 CREATE INDEX idx_<table>_versions_resource_published ON <table>_versions (resource_id, published);
 CREATE INDEX idx_<table>_versions_catalog_id ON <table>_versions (catalog_id);
 ALTER TABLE <table> ADD CONSTRAINT fk_<table>_latest_published
@@ -104,7 +105,18 @@ ALTER TABLE <table> ADD CONSTRAINT fk_<table>_latest_published
 - Publish marks the current version published and points `latest_published_version_id` at it. The composite FK guarantees the pointer names one of the resource's **own** versions; never relax it to `(latest_published_version_id) → <table>_versions (id)`. Likewise `fk_<table>_versions_resource` keeps a version's copied `catalog_id` equal to its resource's; never relax it to `(resource_id) → <table> (id)`. Unpublish only clears the resource's `published`; versions and the pointer are kept.
 - `publishedDate` (on both tables) is the instant of the **first** publish; it is retained across unpublish/republish.
 - Postgres `timestamptz` is microsecond-precision — core truncates `Instant.now()` to micros before persist (`CatalogResourceService.now()`).
-- The version number lives in the three INT columns, never in `data`.
+- The version number lives in the three INT columns, never in `data`. A new number must be higher than every other version of the resource, and an archived version's number never changes.
+
+### Archiving (per type: `ResourceTypeMetadata.archivable`, default `false`)
+
+- **Non-archivable** types (information models) have one version, edited in place before and after publish; patching the published version triggers harvest.
+- **Archivable** types (concepts, later): publish always sets `archived = true` on the version and turns an open `0.x.y` into `1.0.0`. Unpublish leaves versions archived.
+  - A version can also be archived without publishing (`POST /{id}/archive`); it keeps its number, and publishing it later serves it unchanged. Archiving a non-archivable type is a 400, and so is archiving an archived version.
+  - An archived version is frozen: a patch may only touch the mapper's `mutableAfterArchivePaths` (working fields that must never be written to RDF), and does not trigger harvest.
+  - `POST /{id}/versions` creates the **next version**: a copy of the current archived version with patch + 1. While an open version exists it is a 409 (the partial unique index is the backstop); on a non-archivable type it is a 400.
+  - Publishing the next version archives it and moves `latest_published_version_id`; until then the public RDF stays on the archived version.
+  - `DELETE /{id}/versions/{versionId}` deletes an open, never published version that is not the resource's only one; anything else is a 400.
+  - A resource with an archived version cannot be deleted (400).
 
 Type-specific columns/indexes may be added after these blocks. `@MappedSuperclass CatalogResourceEntity` / `ResourceVersionEntity` plus `ddl-auto: validate` catch type drift at startup.
 
@@ -120,10 +132,10 @@ Checklist — one package, one migration (two tables), zero core edits:
    - repositories extending `CatalogResourceRepository<Entity>` and `ResourceVersionRepository<VersionEntity>`
    - `@Component` stores extending `JpaResourceStore<Entity>(MY_TYPE, repository, Entity::class, ::Entity)` and `JpaResourceVersionStore<VersionEntity>(MY_TYPE, repository, VersionEntity::class, ::VersionEntity)`
 5. Implement beans:
-   - `ResourceTypeMetadata` — `pathSegment`, `dataSourceType`, `harvestDataType`
-   - `ResourceMapper<Values, Dto>` — version jsonb payload (+ identity and version number) ↔ DTO
+   - `ResourceTypeMetadata` — `pathSegment`, `dataSourceType`, `harvestDataType`, and `archivable` when versions should be frozen (today: on publish, or on request)
+   - `ResourceMapper<Values, Dto>` — version jsonb payload (+ identity and version number) ↔ DTO; `mutableAfterArchivePaths` for an archivable type
    - `ResourceRdfWriter` — write a resource's published version into a Jena `Model` (URI resources, not blank nodes, for catalog and resource)
-6. Thin `@RestController` under `/catalogs/{catalogId}/{pathSegment}` that delegates to `CatalogResourceOperations` (CRUD + publish/unpublish). Do **not** extend a Spring MVC base class for `@PreAuthorize` — use delegation.
+6. Thin `@RestController` under `/catalogs/{catalogId}/{pathSegment}` that delegates to `CatalogResourceOperations` (CRUD + publish/unpublish; `POST /{id}/archive`, `POST /{id}/versions` and `DELETE /{id}/versions/{versionId}` for an archivable type). Do **not** extend a Spring MVC base class for `@PreAuthorize` — use delegation.
 7. Golden RDF fixtures under `src/test/resources` and isomorphism tests; contract/auth tests as needed.
 8. Run `mvn clean verify`. If a contribution is missing, `ResourceRegistry` fails at context startup.
 
@@ -138,10 +150,10 @@ Minted identifier IRIs use `application.resourceIdentifierHost` plus the type's 
 
 ## Conventions
 
-- Immutable JSON Patch paths: `/id`, `/catalogId`, `/created`, `/lastModified`, `/published`, `/publishedDate`, `/uri`
+- Immutable JSON Patch paths: `/id`, `/catalogId`, `/created`, `/lastModified`, `/published`, `/publishedDate`, `/uri`, `/archived`
 - Harvest-admin calls swallow failures (`runCatching`) so a harvest outage never fails the user request; RestTemplate has finite connect/read timeouts
 - Prefer `@Transactional` on service methods that own the unit of work, not on `CatalogResourceOperations`
-- Test packages mirror main packages; use the fake resource type under `testsupport/fake` for type-agnostic core tests (it is component-scanned into integration tests)
+- Test packages mirror main packages; use the fake resource types under `testsupport/fake` (`FAKE`, and `ARCHIVING_FAKE` which is archivable) for type-agnostic core tests (they are component-scanned into integration tests)
 
 ## Deferred (do not invent here)
 

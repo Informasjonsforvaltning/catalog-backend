@@ -9,10 +9,15 @@ import java.io.StringReader
 
 @Service
 class JsonPatchService(private val objectMapper: ObjectMapper) {
-    fun <T : Any> patch(original: T, operations: List<JsonPatchOperation>, clazz: Class<T>): T {
+    /**
+     * Applies [operations] to [original]. When [allowedPaths] is given, every operation must stay within
+     * those paths (used for archived versions, where only a few fields may still change).
+     */
+    fun <T : Any> patch(original: T, operations: List<JsonPatchOperation>, clazz: Class<T>, allowedPaths: Set<String>? = null): T {
         if (operations.isEmpty()) throw BadRequestException("Patch document is empty.")
 
         rejectImmutablePaths(operations)
+        if (allowedPaths != null) rejectPathsOutside(operations, allowedPaths)
 
         return try {
             val patch = Json.createReader(StringReader(objectMapper.writeValueAsString(operations))).readArray()
@@ -35,8 +40,19 @@ class JsonPatchService(private val objectMapper: ObjectMapper) {
         }
     }
 
+    private fun rejectPathsOutside(operations: List<JsonPatchOperation>, allowedPaths: Set<String>) {
+        val violations = operations
+            .flatMap { listOfNotNull(it.path, it.from) }
+            .filterNot { path -> allowedPaths.any { path == it || path.startsWith("$it/") } }
+            .distinct()
+
+        if (violations.isNotEmpty()) {
+            throw BadRequestException("Path(s) ${violations.joinToString()} cannot be changed on an archived version.")
+        }
+    }
+
     companion object {
-        val IMMUTABLE_PATHS = setOf("/id", "/catalogId", "/created", "/lastModified", "/published", "/publishedDate", "/uri")
+        val IMMUTABLE_PATHS = setOf("/id", "/catalogId", "/created", "/lastModified", "/published", "/publishedDate", "/uri", "/archived")
     }
 }
 

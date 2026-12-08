@@ -33,6 +33,9 @@ abstract class ResourceVersionEntity {
     /** Instant this version was first published. */
     var publishedDate: Instant? = null
 
+    /** Only the internal paths of a resource may change on an archived version. */
+    var archived: Boolean = false
+
     var created: Instant = Instant.EPOCH
 
     var lastModified: Instant? = null
