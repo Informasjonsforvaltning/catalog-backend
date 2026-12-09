@@ -1,5 +1,7 @@
 package no.fdk.catalogbackend.core.persistence
 
+import jakarta.persistence.EntityManager
+import jakarta.persistence.PersistenceException
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
@@ -23,7 +25,7 @@ import kotlin.test.assertTrue
 @SpringBootTest
 @Import(PostgresTestcontainer::class)
 @Transactional
-class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry) {
+class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry, @param:Autowired val entityManager: EntityManager) {
     private val store = { registry.store(FAKE_RESOURCE) }
     private val catalogId = "910244132"
 
@@ -35,6 +37,49 @@ class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry) {
             this.created = Instant.now()
         },
     )
+
+    private fun persistVersion(resourceId: String, catalog: String = catalogId) = registry.versionStore(FAKE_RESOURCE).save(
+        registry.versionStore(FAKE_RESOURCE).newVersion().apply {
+            this.id = "$resourceId-v1"
+            this.resourceId = resourceId
+            this.catalogId = catalog
+            this.created = Instant.now()
+        },
+    )
+
+    @Test
+    fun `a resource can point at its own version as the latest published one`() {
+        val resource = persist("resource-1")
+        resource.latestPublishedVersionId = persistVersion("resource-1").id
+
+        store().save(resource)
+        entityManager.flush()
+    }
+
+    @Test
+    fun `a resource cannot point at another resource's version as the latest published one`() {
+        val resource = persist("resource-1")
+        persist("resource-2")
+        resource.latestPublishedVersionId = persistVersion("resource-2").id
+
+        val exception = assertFailsWith<PersistenceException> {
+            store().save(resource)
+            entityManager.flush()
+        }
+        assertTrue(generateSequence<Throwable>(exception) { it.cause }.any { "fk_fake_resources_latest_published" in it.message.orEmpty() })
+    }
+
+    @Test
+    fun `a version cannot carry a different catalog than its resource`() {
+        persist("resource-1")
+        entityManager.flush()
+
+        val exception = assertFailsWith<PersistenceException> {
+            persistVersion("resource-1", catalog = "other")
+            entityManager.flush()
+        }
+        assertTrue(generateSequence<Throwable>(exception) { it.cause }.any { "fk_fake_resource_versions_resource" in it.message.orEmpty() })
+    }
 
     @Test
     fun `newEntity produces the type's own entity`() {
