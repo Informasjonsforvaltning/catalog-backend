@@ -74,10 +74,11 @@ CREATE TABLE <table> (
 );
 CREATE INDEX idx_<table>_catalog_id ON <table> (catalog_id);
 CREATE INDEX idx_<table>_catalog_published ON <table> (catalog_id, published);
+ALTER TABLE <table> ADD CONSTRAINT uq_<table>_id_catalog UNIQUE (id, catalog_id);  -- target of fk_<table>_versions_resource
 
 CREATE TABLE <table>_versions (
     id             VARCHAR(255) NOT NULL PRIMARY KEY,
-    resource_id    VARCHAR(255) NOT NULL REFERENCES <table> (id) ON DELETE CASCADE,
+    resource_id    VARCHAR(255) NOT NULL,
     catalog_id     VARCHAR(50)  NOT NULL,                            -- copied from the resource, never changed
     version_major  INT          NOT NULL,
     version_minor  INT          NOT NULL,
@@ -87,17 +88,20 @@ CREATE TABLE <table>_versions (
     created        TIMESTAMP WITH TIME ZONE NOT NULL,
     last_modified  TIMESTAMP WITH TIME ZONE,
     data           JSONB,                                            -- all content
-    CONSTRAINT uq_<table>_versions_number UNIQUE (resource_id, version_major, version_minor, version_patch)
+    CONSTRAINT uq_<table>_versions_number UNIQUE (resource_id, version_major, version_minor, version_patch),
+    CONSTRAINT uq_<table>_versions_resource_version UNIQUE (resource_id, id),  -- target of fk_<table>_latest_published
+    CONSTRAINT fk_<table>_versions_resource                                    -- version's catalog_id must match its resource's
+        FOREIGN KEY (resource_id, catalog_id) REFERENCES <table> (id, catalog_id) ON DELETE CASCADE
 );
 CREATE UNIQUE INDEX uq_<table>_versions_one_open ON <table>_versions (resource_id);  -- one version per resource, for now
 CREATE INDEX idx_<table>_versions_resource_published ON <table>_versions (resource_id, published);
 CREATE INDEX idx_<table>_versions_catalog_id ON <table>_versions (catalog_id);
 ALTER TABLE <table> ADD CONSTRAINT fk_<table>_latest_published
-    FOREIGN KEY (latest_published_version_id) REFERENCES <table>_versions (id);
+    FOREIGN KEY (id, latest_published_version_id) REFERENCES <table>_versions (resource_id, id);  -- own versions only
 ```
 
 - The **current** version is the highest version number; it is what the JSON API reads and patches. Register creates `0.1.0` unless the mapper's `versionOf(values)` supplies one.
-- Publish marks the current version published and points `latest_published_version_id` at it. Unpublish only clears the resource's `published`; versions and the pointer are kept.
+- Publish marks the current version published and points `latest_published_version_id` at it. The composite FK guarantees the pointer names one of the resource's **own** versions; never relax it to `(latest_published_version_id) → <table>_versions (id)`. Likewise `fk_<table>_versions_resource` keeps a version's copied `catalog_id` equal to its resource's; never relax it to `(resource_id) → <table> (id)`. Unpublish only clears the resource's `published`; versions and the pointer are kept.
 - `publishedDate` (on both tables) is the instant of the **first** publish; it is retained across unpublish/republish.
 - Postgres `timestamptz` is microsecond-precision — core truncates `Instant.now()` to micros before persist (`CatalogResourceService.now()`).
 - The version number lives in the three INT columns, never in `data`.
