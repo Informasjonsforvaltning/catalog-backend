@@ -101,7 +101,7 @@ ALTER TABLE <table> ADD CONSTRAINT fk_<table>_latest_published
     FOREIGN KEY (id, latest_published_version_id) REFERENCES <table>_versions (resource_id, id);  -- own versions only
 ```
 
-- The **current** version is the highest version number; it is what the JSON API reads and patches. Register creates `0.1.0` unless the mapper's `versionOf(values)` supplies one.
+- The **current** version is the highest version number; it is what the JSON API reads and patches. Register creates `0.1.0` unless the registration body supplies `version.number`.
 - Publish marks the current version published and points `latest_published_version_id` at it. The composite FK guarantees the pointer names one of the resource's **own** versions; never relax it to `(latest_published_version_id) → <table>_versions (id)`. Likewise `fk_<table>_versions_resource` keeps a version's copied `catalog_id` equal to its resource's; never relax it to `(resource_id) → <table> (id)`. Unpublish only clears the resource's `published`; versions and the pointer are kept.
 - `publishedDate` (on both tables) is the instant of the **first** publish; it is retained across unpublish/republish.
 - Postgres `timestamptz` is microsecond-precision — core truncates `Instant.now()` to micros before persist (`CatalogResourceService.now()`).
@@ -112,11 +112,35 @@ ALTER TABLE <table> ADD CONSTRAINT fk_<table>_latest_published
 - **Non-archivable** types (information models) have one version, edited in place before and after publish; patching the published version triggers harvest.
 - **Archivable** types (concepts, later): publish always sets `archived = true` on the version and turns an open `0.x.y` into `1.0.0`. Unpublish leaves versions archived.
   - A version can also be archived without publishing (`POST /{id}/archive`); it keeps its number, and publishing it later serves it unchanged. Archiving a non-archivable type is a 400, and so is archiving an archived version.
-  - An archived version is frozen: a patch may only touch the mapper's `mutableAfterArchivePaths` (working fields that must never be written to RDF), and does not trigger harvest.
+  - An archived version is frozen: a patch may only touch the mapper's `mutableAfterArchivePaths` (`/content/...` working fields that must never be written to RDF; never `/version/number`), and does not trigger harvest.
   - `POST /{id}/versions` creates the **next version**: a copy of the current archived version with patch + 1. While an open version exists it is a 409 (the partial unique index is the backstop); on a non-archivable type it is a 400.
   - Publishing the next version archives it and moves `latest_published_version_id`; until then the public RDF stays on the archived version.
   - `DELETE /{id}/versions/{versionId}` deletes an open, never published version that is not the resource's only one; anything else is a 400.
   - A resource with an archived version cannot be deleted (400).
+
+### JSON shape (every type)
+
+Core builds every JSON response as `ResourceResponse<Values>`; the type's mapper only supplies `content`:
+
+```json
+{
+  "id": "…", "catalogId": "…", "uri": "…", "created": "…", "lastModified": "…",
+  "published": true, "publishedDate": "…", "latestPublishedVersionId": "…",
+  "version": { "id": "…", "resourceId": "…", "number": "1.0.2", "published": false, "publishedDate": null,
+               "archived": false, "latestPublished": false, "created": "…", "lastModified": "…" },
+  "content": { "title": … }
+}
+```
+
+- Top level: the resource identity and public state, identical whichever version is shown. `version`: that version's own state (a `ResourceVersionInfo`, the same object `GET /{id}/versions` lists). `content`: that version's content.
+- Register body is `ResourceRegistration<Values>`: `{ "version"?: { "number": "1.2.0" }, "content": { … } }`.
+- `SemVer` is always the string `major.minor.patch` in JSON (and in `?version=` on the RDF routes); the number lives only in the version columns, never in `content`.
+- Each type declares concrete subclasses (`class XResponse(r: ResourceResponse<XValues>) : ResourceResponse<XValues>(r)`, `class XRegistration(…) : ResourceRegistration<XValues>(…)`, each with `@Schema(name = …)`) and uses them in its controller signatures, so the OpenAPI document gets named schemas.
+
+### Version routes (every type)
+
+- `GET /{id}/versions` lists every version, highest first, as `ResourceVersionInfo` (version id, number, `published`, `publishedDate`, `archived`, `latestPublished`, timestamps) without content. `READ` authority.
+- `GET /{id}/versions/{versionId}` (the version's id, as listed by `GET /{id}/versions` — not its number) returns that version as a `ResourceResponse`, the same shape `GET /{id}` gives for the current one; 404 when the version is unknown or belongs to another resource. `READ` authority.
 
 Type-specific columns/indexes may be added after these blocks. `@MappedSuperclass CatalogResourceEntity` / `ResourceVersionEntity` plus `ddl-auto: validate` catch type drift at startup.
 
@@ -133,9 +157,10 @@ Checklist — one package, one migration (two tables), zero core edits:
    - `@Component` stores extending `JpaResourceStore<Entity>(MY_TYPE, repository, Entity::class, ::Entity)` and `JpaResourceVersionStore<VersionEntity>(MY_TYPE, repository, VersionEntity::class, ::VersionEntity)`
 5. Implement beans:
    - `ResourceTypeMetadata` — `pathSegment`, `dataSourceType`, `harvestDataType`, and `archivable` when versions should be frozen (today: on publish, or on request)
-   - `ResourceMapper<Values, Dto>` — version jsonb payload (+ identity and version number) ↔ DTO; `mutableAfterArchivePaths` for an archivable type
-   - `ResourceRdfWriter` — write a resource's published version into a Jena `Model` (URI resources, not blank nodes, for catalog and resource)
-6. Thin `@RestController` under `/catalogs/{catalogId}/{pathSegment}` that delegates to `CatalogResourceOperations` (CRUD + publish/unpublish; `POST /{id}/archive`, `POST /{id}/versions` and `DELETE /{id}/versions/{versionId}` for an archivable type). Do **not** extend a Spring MVC base class for `@PreAuthorize` — use delegation.
+   - `ResourceMapper<Values>` — `valuesClass` and version jsonb payload ↔ `Values` (content only; core builds the rest of the response); `mutableAfterArchivePaths` (`/content/...`) for an archivable type
+   - `XResponse` / `XRegistration` concrete subclasses of `ResourceResponse` / `ResourceRegistration` for OpenAPI (see JSON shape)
+   - `ResourceRdfWriter` — write a version's content into a Jena `Model` under the resource's stored `uri`, whichever version it is (URI resources, not blank nodes, for catalog and resource)
+6. Thin `@RestController` under `/catalogs/{catalogId}/{pathSegment}` that delegates to `CatalogResourceOperations` (CRUD + publish/unpublish + `GET /{id}/versions[/{versionId}]`; `POST /{id}/archive`, `POST /{id}/versions` and `DELETE /{id}/versions/{versionId}` for an archivable type). Do **not** extend a Spring MVC base class for `@PreAuthorize` — use delegation.
 7. Golden RDF fixtures under `src/test/resources` and isomorphism tests; contract/auth tests as needed.
 8. Run `mvn clean verify`. If a contribution is missing, `ResourceRegistry` fails at context startup.
 
@@ -144,13 +169,17 @@ Publish/harvest wiring is automatic: first publish in a catalog for that type cr
 ### Public RDF routes
 
 - Catalog graph: `GET /graphs/catalogs/{catalogId}/{pathSegment}`
-- Resource graph: `GET /graphs/{pathSegment}/{id}` (the latest published version, under the stable URI)
+- Resource graph: `GET /graphs/{pathSegment}/{id}` (the latest published version)
+- Version graph: `GET /graphs/{pathSegment}/{id}?version={major.minor.patch}` (one published version, selected by version number) — **archivable types only**. 400 on a non-archivable type (its single version is edited in place, so a number is no stable link) or when the number is not `major.minor.patch`; 404 when the resource is not published (never, or withdrawn) or the version was never published.
+- For an archivable type, both resource and version graphs send `Content-Location: /graphs/{pathSegment}/{id}?version={number}` naming the version they hold (exposed to CORS). A non-archivable type sends none.
+
+Every graph identifies the resource by the `uri` stored on its identity row: all versions share that one IRI, and no version-specific IRI is minted. The `version` query parameter selects which version's content is served; it is not part of the subject. The resource and version graphs hold only what the type's writer emits; core adds no version-link triples (each type decides whether and how to link versions). Open and archived-but-unpublished versions are never served.
 
 Minted identifier IRIs use `application.resourceIdentifierHost` plus the type's `pathSegment` — not the `/graphs` API base.
 
 ## Conventions
 
-- Immutable JSON Patch paths: `/id`, `/catalogId`, `/created`, `/lastModified`, `/published`, `/publishedDate`, `/uri`, `/archived`
+- JSON Patch addresses the response shape and is an allow-list: an open version accepts `/content/**` and `/version/number`; an archived one only the mapper's `mutableAfterArchivePaths`. Everything else is a 400.
 - Harvest-admin calls swallow failures (`runCatching`) so a harvest outage never fails the user request; RestTemplate has finite connect/read timeouts
 - Prefer `@Transactional` on service methods that own the unit of work, not on `CatalogResourceOperations`
 - Test packages mirror main packages; use the fake resource types under `testsupport/fake` (`FAKE`, and `ARCHIVING_FAKE` which is archivable) for type-agnostic core tests (they are component-scanned into integration tests)

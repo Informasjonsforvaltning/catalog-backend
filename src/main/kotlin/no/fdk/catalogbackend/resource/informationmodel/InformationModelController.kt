@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import no.fdk.catalogbackend.core.model.JsonPatchOperation
+import no.fdk.catalogbackend.core.model.ResourceVersionInfo
 import no.fdk.catalogbackend.core.web.CatalogResourceOperations
 import no.fdk.catalogbackend.security.Authorities
 import org.springframework.http.MediaType
@@ -25,38 +26,49 @@ class InformationModelController(private val operations: CatalogResourceOperatio
     @Operation(summary = "List information models in a catalog")
     @PreAuthorize(Authorities.READ)
     @GetMapping(produces = [MediaType.APPLICATION_JSON_VALUE])
-    fun findAll(@PathVariable catalogId: String): ResponseEntity<List<InformationModelDto>> =
-        ResponseEntity.ok(operations.findAll(INFORMATION_MODEL, catalogId, mapper))
+    fun findAll(@PathVariable catalogId: String): ResponseEntity<List<InformationModelResponse>> =
+        ResponseEntity.ok(operations.findAll(INFORMATION_MODEL, catalogId, mapper).map(::InformationModelResponse))
 
     @Operation(summary = "Get an information model by id")
     @PreAuthorize(Authorities.READ)
     @GetMapping("/{id}", produces = [MediaType.APPLICATION_JSON_VALUE])
-    fun findById(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelDto> =
-        ResponseEntity.ok(operations.findById(INFORMATION_MODEL, catalogId, id, mapper))
+    fun findById(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelResponse> =
+        ResponseEntity.ok(InformationModelResponse(operations.findById(INFORMATION_MODEL, catalogId, id, mapper)))
+
+    @Operation(summary = "List the versions of an information model, highest version first")
+    @PreAuthorize(Authorities.READ)
+    @GetMapping("/{id}/versions", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun listVersions(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<List<ResourceVersionInfo>> =
+        ResponseEntity.ok(operations.listVersions(INFORMATION_MODEL, catalogId, id))
+
+    @Operation(summary = "Get one version of an information model")
+    @PreAuthorize(Authorities.READ)
+    @GetMapping("/{id}/versions/{versionId}", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun getVersion(
+        @PathVariable catalogId: String,
+        @PathVariable id: String,
+        @PathVariable versionId: String,
+    ): ResponseEntity<InformationModelResponse> =
+        ResponseEntity.ok(InformationModelResponse(operations.getVersion(INFORMATION_MODEL, catalogId, id, versionId, mapper)))
 
     @Operation(summary = "Register a new information model")
     @PreAuthorize(Authorities.WRITE)
     @PostMapping(consumes = [MediaType.APPLICATION_JSON_VALUE])
-    fun register(@PathVariable catalogId: String, @Valid @RequestBody values: InformationModelValues): ResponseEntity<Void> =
-        operations.register(INFORMATION_MODEL, catalogId, "information-models", values, mapper)
+    fun register(@PathVariable catalogId: String, @Valid @RequestBody registration: InformationModelRegistration): ResponseEntity<Void> =
+        operations.register(INFORMATION_MODEL, catalogId, "information-models", registration, mapper)
 
-    @Operation(summary = "Patch an information model (RFC 6902)")
+    @Operation(
+        summary = "Patch the current version of an information model (RFC 6902)",
+        description = "Paths address the response shape: /content/** and /version/number on an open version.",
+    )
     @PreAuthorize(Authorities.WRITE)
     @PatchMapping("/{id}", consumes = [MediaType.APPLICATION_JSON_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE])
     fun patch(
         @PathVariable catalogId: String,
         @PathVariable id: String,
         @Valid @RequestBody operations: List<JsonPatchOperation>,
-    ): ResponseEntity<InformationModelDto> = ResponseEntity.ok(
-        this.operations.patch(
-            INFORMATION_MODEL,
-            catalogId,
-            id,
-            operations,
-            mapper,
-            InformationModelDto::class.java,
-        ),
-    )
+    ): ResponseEntity<InformationModelResponse> =
+        ResponseEntity.ok(InformationModelResponse(this.operations.patch(INFORMATION_MODEL, catalogId, id, operations, mapper)))
 
     @Operation(summary = "Delete an information model")
     @PreAuthorize(Authorities.WRITE)
@@ -69,12 +81,12 @@ class InformationModelController(private val operations: CatalogResourceOperatio
     @Operation(summary = "Publish an information model and trigger harvest")
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/publish", produces = [MediaType.APPLICATION_JSON_VALUE])
-    fun publish(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelDto> =
-        ResponseEntity.ok(operations.publish(INFORMATION_MODEL, catalogId, id, mapper))
+    fun publish(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelResponse> =
+        ResponseEntity.ok(InformationModelResponse(operations.publish(INFORMATION_MODEL, catalogId, id, mapper)))
 
     @Operation(summary = "Unpublish an information model and trigger harvest")
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/unpublish", produces = [MediaType.APPLICATION_JSON_VALUE])
-    fun unpublish(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelDto> =
-        ResponseEntity.ok(operations.unpublish(INFORMATION_MODEL, catalogId, id, mapper))
+    fun unpublish(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelResponse> =
+        ResponseEntity.ok(InformationModelResponse(operations.unpublish(INFORMATION_MODEL, catalogId, id, mapper)))
 }

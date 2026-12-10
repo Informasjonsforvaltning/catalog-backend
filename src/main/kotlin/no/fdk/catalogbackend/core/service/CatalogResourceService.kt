@@ -39,6 +39,26 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
         return VersionedResource(resource, currentVersion(resourceType, resource))
     }
 
+    /** The resource with all of its versions, highest version first. */
+    @Transactional(readOnly = true)
+    fun findVersions(resourceType: ResourceType, catalogId: String, id: String): ResourceVersions {
+        val resource = findById(resourceType, catalogId, id)
+        return ResourceVersions(resource, registry.versionStore(resourceType).findVersions(resource.id))
+    }
+
+    /** The resource with one of its versions. */
+    @Transactional(readOnly = true)
+    fun findVersion(resourceType: ResourceType, catalogId: String, id: String, versionId: String): VersionedResource =
+        requireVersion(resourceType, catalogId, id, versionId)
+
+    /** Lookup shared by read and write paths, so a write never runs through the read-only [findVersion]. */
+    private fun requireVersion(resourceType: ResourceType, catalogId: String, id: String, versionId: String): VersionedResource {
+        val resource = findById(resourceType, catalogId, id)
+        val version = registry.versionStore(resourceType).findVersion(catalogId, versionId)?.takeIf { it.resourceId == resource.id }
+            ?: throw NotFoundException("No version $versionId of resource $id in catalog $catalogId")
+        return VersionedResource(resource, version)
+    }
+
     fun currentVersion(resourceType: ResourceType, resource: CatalogResourceEntity): ResourceVersionEntity =
         registry.versionStore(resourceType).findCurrentVersion(resource.id) ?: missingVersion(resource)
 
@@ -161,9 +181,7 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
     @Transactional
     fun deleteVersion(resourceType: ResourceType, catalogId: String, id: String, versionId: String) {
         val versionStore = registry.versionStore(resourceType)
-        val resource = findById(resourceType, catalogId, id)
-        val version = versionStore.findVersion(catalogId, versionId)?.takeIf { it.resourceId == resource.id }
-            ?: throw NotFoundException("No version $versionId of resource $id in catalog $catalogId")
+        val (resource, version) = requireVersion(resourceType, catalogId, id, versionId)
         when {
             version.archived -> throw BadRequestException("Version ${version.version} is archived and cannot be deleted")
 

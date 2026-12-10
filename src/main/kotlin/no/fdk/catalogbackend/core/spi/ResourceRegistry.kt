@@ -11,7 +11,7 @@ class ResourceRegistry(
     stores: List<ResourceStore>,
     versionStores: List<ResourceVersionStore>,
     metadata: List<ResourceTypeMetadata>,
-    mappers: List<ResourceMapper<*, *>>,
+    mappers: List<ResourceMapper<*>>,
     rdfWriters: List<ResourceRdfWriter>,
 ) {
     private val storesByType = stores.indexUnique("store") { it.resourceType }
@@ -57,7 +57,7 @@ class ResourceRegistry(
 
     fun metadata(resourceType: ResourceType): ResourceTypeMetadata = metadataByType.require(resourceType, "metadata")
 
-    fun mapper(resourceType: ResourceType): ResourceMapper<*, *> = mappersByType.require(resourceType, "mapper")
+    fun mapper(resourceType: ResourceType): ResourceMapper<*> = mappersByType.require(resourceType, "mapper")
 
     fun rdfWriter(resourceType: ResourceType): ResourceRdfWriter = rdfWritersByType.require(resourceType, "rdf writer")
 

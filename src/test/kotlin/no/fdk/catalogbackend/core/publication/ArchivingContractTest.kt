@@ -4,6 +4,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
+import com.jayway.jsonpath.JsonPath
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.ArchivingFakeResourceRepository
 import no.fdk.catalogbackend.testsupport.jwt.Access
@@ -66,7 +67,7 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
             .post(base) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title":"Title"}"""
+                content = """{"content":{"title":"Title"}}"""
             }.andExpect { status { isCreated() } }
             .andReturn()
             .response
@@ -76,8 +77,8 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
             .post("$base/$id/publish") { header(HttpHeaders.AUTHORIZATION, bearer()) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.version.major") { value(1) }
-                jsonPath("$.archived") { value(true) }
+                jsonPath("$.version.number") { value("1.0.0") }
+                jsonPath("$.version.archived") { value(true) }
             }
         mockServer().resetRequests()
         return id
@@ -100,21 +101,22 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
         mockServer().verify(count, postRequestedFor(urlPathEqualTo("/organizations/$CATALOG_ID/datasources/start-harvesting")))
 
     @Test
-    fun `content of an archived version cannot be patched`() {
+    fun `content and version number of an archived version cannot be patched`() {
         val id = createPublished()
 
-        patch(id, "/title", "Changed").andExpect { status { isBadRequest() } }
+        patch(id, "/content/title", "Changed").andExpect { status { isBadRequest() } }
+        patch(id, "/version/number", "2.0.0").andExpect { status { isBadRequest() } }
     }
 
     @Test
     fun `working fields of an archived version can be patched without a harvest`() {
         val id = createPublished()
 
-        patch(id, "/internalNote", "Checked").andExpect {
+        patch(id, "/content/internalNote", "Checked").andExpect {
             status { isOk() }
-            jsonPath("$.internalNote") { value("Checked") }
-            jsonPath("$.title") { value("Title") }
-            jsonPath("$.archived") { value(true) }
+            jsonPath("$.content.internalNote") { value("Checked") }
+            jsonPath("$.content.title") { value("Title") }
+            jsonPath("$.version.archived") { value(true) }
         }
 
         verifyHarvests(0)
@@ -129,9 +131,12 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
         assertTrue(location.startsWith("$base/$id/versions/"))
         mockMvc.get("$base/$id") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
             status { isOk() }
-            jsonPath("$.version.patch") { value(1) }
-            jsonPath("$.archived") { value(false) }
+            jsonPath("$.version.number") { value("1.0.1") }
+            jsonPath("$.version.archived") { value(false) }
+            jsonPath("$.version.published") { value(false) }
+            jsonPath("$.version.publishedDate") { doesNotExist() }
             jsonPath("$.published") { value(true) }
+            jsonPath("$.publishedDate") { exists() }
         }
         mockMvc.post("$base/$id/versions") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
             status { isConflict() }
@@ -143,7 +148,7 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
         val id = createPublished()
         createVersion(id)
 
-        patch(id, "/title", "Draft").andExpect { status { isOk() } }
+        patch(id, "/content/title", "Draft").andExpect { status { isOk() } }
 
         verifyHarvests(0)
     }
@@ -155,8 +160,8 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
 
         mockMvc.post("$base/$id/publish") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
             status { isOk() }
-            jsonPath("$.version.patch") { value(1) }
-            jsonPath("$.archived") { value(true) }
+            jsonPath("$.version.number") { value("1.0.1") }
+            jsonPath("$.version.archived") { value(true) }
         }
 
         verifyHarvests(1)
@@ -170,8 +175,8 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
         mockMvc.delete(location) { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect { status { isNoContent() } }
         mockMvc.get("$base/$id") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
             status { isOk() }
-            jsonPath("$.version.patch") { value(0) }
-            jsonPath("$.archived") { value(true) }
+            jsonPath("$.version.number") { value("1.0.0") }
+            jsonPath("$.version.archived") { value(true) }
         }
         mockMvc.delete(location) { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect { status { isNotFound() } }
     }
@@ -182,7 +187,7 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
             .post(base) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title":"Title"}"""
+                content = """{"content":{"title":"Title"}}"""
             }.andExpect { status { isCreated() } }
             .andReturn()
             .response
@@ -191,13 +196,50 @@ class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowi
 
         mockMvc.post("$base/$id/archive") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
             status { isOk() }
-            jsonPath("$.archived") { value(true) }
+            jsonPath("$.version.archived") { value(true) }
             jsonPath("$.published") { value(false) }
         }
-        patch(id, "/title", "Changed").andExpect { status { isBadRequest() } }
+        patch(id, "/content/title", "Changed").andExpect { status { isBadRequest() } }
         mockMvc.post("$base/$id/archive") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect { status { isBadRequest() } }
 
         verifyHarvests(0)
+    }
+
+    @Test
+    fun `versions are listed highest first and each is served with its own content`() {
+        val id = createPublished()
+        val nextLocation = createVersion(id)
+        patch(id, "/content/title", "Draft").andExpect { status { isOk() } }
+
+        val archivedVersionId = mockMvc.get("$base/$id/versions") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
+            status { isOk() }
+            jsonPath("$.length()") { value(2) }
+            jsonPath("$[0].id") { value(nextLocation.substringAfterLast("/")) }
+            jsonPath("$[0].number") { value("1.0.1") }
+            jsonPath("$[0].published") { value(false) }
+            jsonPath("$[0].archived") { value(false) }
+            jsonPath("$[0].latestPublished") { value(false) }
+            jsonPath("$[1].number") { value("1.0.0") }
+            jsonPath("$[1].published") { value(true) }
+            jsonPath("$[1].publishedDate") { exists() }
+            jsonPath("$[1].archived") { value(true) }
+            jsonPath("$[1].latestPublished") { value(true) }
+        }.andReturn()
+            .response
+            .contentAsString
+            .let { JsonPath.read<String>(it, "$[1].id") }
+
+        mockMvc.get(nextLocation) { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
+            status { isOk() }
+            jsonPath("$.content.title") { value("Draft") }
+            jsonPath("$.version.archived") { value(false) }
+        }
+        mockMvc.get("$base/$id/versions/$archivedVersionId") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect {
+            status { isOk() }
+            jsonPath("$.id") { value(id) }
+            jsonPath("$.content.title") { value("Title") }
+            jsonPath("$.version.archived") { value(true) }
+        }
     }
 
     @Test

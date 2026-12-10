@@ -1,6 +1,7 @@
 package no.fdk.catalogbackend.core.persistence
 
 import no.fdk.catalogbackend.core.model.ResourceType
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.spi.ResourceVersionStore
 import kotlin.reflect.KClass
 
@@ -38,6 +39,14 @@ abstract class JpaResourceVersionStore<T : ResourceVersionEntity>(
 
     override fun findVersion(catalogId: String, versionId: String): ResourceVersionEntity? =
         repository.findByIdAndCatalogId(versionId, catalogId)
+
+    override fun findPublishedVersion(resourceId: String, version: SemVer): ResourceVersionEntity? =
+        repository.findByResourceIdAndVersionMajorAndVersionMinorAndVersionPatchAndPublishedIsTrue(
+            resourceId,
+            version.major,
+            version.minor,
+            version.patch,
+        )
 
     override fun findByIds(versionIds: Collection<String>): List<ResourceVersionEntity> =
         if (versionIds.isEmpty()) emptyList() else repository.findAllById(versionIds)
