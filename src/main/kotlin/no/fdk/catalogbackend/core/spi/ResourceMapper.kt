@@ -1,33 +1,24 @@
 package no.fdk.catalogbackend.core.spi
 
 import no.fdk.catalogbackend.core.model.ResourceType
-import no.fdk.catalogbackend.core.model.SemVer
-import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
-import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 
 /**
- * Translates between a type's public shape and what core stores: a resource identity plus one version,
- * whose content is an opaque `jsonb` payload.
+ * Translates between a type's content and the opaque `jsonb` payload core stores on each version. Only the content:
+ * core builds the rest of the response (identity, lifecycle state, version number) itself.
  *
- * @param V the write payload accepted from clients
- * @param D the response shape, adding server-owned fields
+ * @param V the type's content, as clients write it and as it appears under `content` in responses
  */
-interface ResourceMapper<V : Any, D : Any> {
+interface ResourceMapper<V : Any> {
     val resourceType: ResourceType
 
-    /** The version content, without the version number (which core stores in its own columns). */
+    /** The content class, which core reads a patched `content` into. */
+    val valuesClass: Class<V>
+
     fun toPayload(values: V): Map<String, Any?>
 
-    /** The version number a client asked for, or null to let core keep or assign one. */
-    fun versionOf(values: V): SemVer? = null
+    /** The content stored on a version. */
+    fun toValues(payload: Map<String, Any?>?): V
 
-    fun toDto(resource: CatalogResourceEntity, version: ResourceVersionEntity): D
-
-    /**
-     * JSON Patch paths that may still change on an archived version, e.g. internal working fields.
-     */
+    /** JSON Patch paths that may still change on an archived version, e.g. internal working fields. */
     val mutableAfterArchivePaths: Set<String> get() = emptySet()
-
-    /** Strips server-owned fields from a DTO. */
-    fun toValues(dto: D): V
 }

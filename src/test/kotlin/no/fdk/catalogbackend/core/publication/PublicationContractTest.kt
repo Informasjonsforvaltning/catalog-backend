@@ -29,6 +29,7 @@ import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import java.time.Instant
@@ -71,7 +72,7 @@ class PublicationContractTest(@param:Autowired val mockMvc: MockMvc, @param:Auto
             .post("/catalogs/$CATALOG_ID/fake-resources") {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title":"$title"}"""
+                content = """{"content":{"title":"$title"}}"""
             }.andExpect { status { isCreated() } }
             .andReturn()
             .response
@@ -236,6 +237,37 @@ class PublicationContractTest(@param:Autowired val mockMvc: MockMvc, @param:Auto
     }
 
     @Test
+    fun `a non-archivable resource has one version, listed and served by id`() {
+        val id = createResource()
+        val base = "/catalogs/$CATALOG_ID/fake-resources/$id"
+        mockMvc.post("$base/publish") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect { status { isOk() } }
+
+        val versionId = mockMvc
+            .get("$base/versions") { header(HttpHeaders.AUTHORIZATION, "Bearer ${JwtToken(Access.ORG_READ)}") }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.length()") { value(1) }
+                jsonPath("$[0].number") { value("0.1.0") }
+                jsonPath("$[0].published") { value(true) }
+                jsonPath("$[0].archived") { value(false) }
+                jsonPath("$[0].latestPublished") { value(true) }
+            }.andReturn()
+            .response
+            .contentAsString
+            .let { JsonPath.read<String>(it, "$[0].id") }
+
+        mockMvc
+            .get("$base/versions/$versionId") { header(HttpHeaders.AUTHORIZATION, "Bearer ${JwtToken(Access.ORG_READ)}") }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.id") { value(id) }
+                jsonPath("$.latestPublishedVersionId") { value(versionId) }
+                jsonPath("$.version.id") { value(versionId) }
+                jsonPath("$.content.title") { value("Title") }
+            }
+    }
+
+    @Test
     fun `patching a published resource re-triggers harvest`() {
         val id = createResource()
         mockMvc
@@ -249,10 +281,10 @@ class PublicationContractTest(@param:Autowired val mockMvc: MockMvc, @param:Auto
             .patch("/catalogs/$CATALOG_ID/fake-resources/$id") {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/title","value":"Updated"}]"""
+                content = """[{"op":"replace","path":"/content/title","value":"Updated"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.title") { value("Updated") }
+                jsonPath("$.content.title") { value("Updated") }
             }
 
         mockServer().verify(
@@ -270,7 +302,7 @@ class PublicationContractTest(@param:Autowired val mockMvc: MockMvc, @param:Auto
             .patch("/catalogs/$CATALOG_ID/fake-resources/$id") {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/title","value":"Draft"}]"""
+                content = """[{"op":"replace","path":"/content/title","value":"Draft"}]"""
             }.andExpect { status { isOk() } }
 
         mockServer().verify(

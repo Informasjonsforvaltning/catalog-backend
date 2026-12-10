@@ -84,7 +84,7 @@ class PublicationServiceTest(
         val id = register()
         publicationService.publish(FAKE_RESOURCE, catalogId, id)
 
-        assertTrue(rdfService.serializeResource("fake-resources", id, Lang.TURTLE).contains("FakeResource"))
+        assertTrue(rdfService.serializeResource("fake-resources", id, Lang.TURTLE).body.contains("FakeResource"))
 
         publicationService.unpublish(FAKE_RESOURCE, catalogId, id)
 

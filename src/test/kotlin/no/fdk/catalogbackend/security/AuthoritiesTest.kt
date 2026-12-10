@@ -67,7 +67,7 @@ class AuthoritiesTest(@param:Autowired val mockMvc: MockMvc) {
             .post("/catalogs/$CATALOG_ID/information-models") {
                 header(HttpHeaders.AUTHORIZATION, bearer(access))
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title":{"nb":"Modell"}}"""
+                content = """{"content":{"title":{"nb":"Modell"}}}"""
             }.andExpect { status { isCreated() } }
     }
 
@@ -78,7 +78,7 @@ class AuthoritiesTest(@param:Autowired val mockMvc: MockMvc) {
             .post("/catalogs/$CATALOG_ID/information-models") {
                 header(HttpHeaders.AUTHORIZATION, bearer(access))
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title":{"nb":"Modell"}}"""
+                content = """{"content":{"title":{"nb":"Modell"}}}"""
             }.andExpect { status { isForbidden() } }
     }
 
@@ -88,7 +88,7 @@ class AuthoritiesTest(@param:Autowired val mockMvc: MockMvc) {
             .post("/catalogs/$CATALOG_ID/information-models") {
                 header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_WRITE))
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title":{"nb":"Modell"}}"""
+                content = """{"content":{"title":{"nb":"Modell"}}}"""
             }.andExpect { status { isCreated() } }
             .andReturn()
             .response

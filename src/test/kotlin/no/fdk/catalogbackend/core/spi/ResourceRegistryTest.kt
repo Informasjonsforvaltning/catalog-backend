@@ -24,7 +24,7 @@ class ResourceRegistryTest {
         on { this.pathSegment } doReturn pathSegment
     }
 
-    private fun mapper(type: ResourceType) = mock<ResourceMapper<Any, Any>> { on { resourceType } doReturn type }
+    private fun mapper(type: ResourceType) = mock<ResourceMapper<Any>> { on { resourceType } doReturn type }
 
     private fun rdfWriter(type: ResourceType) = mock<ResourceRdfWriter> { on { resourceType } doReturn type }
 
@@ -32,7 +32,7 @@ class ResourceRegistryTest {
         stores: List<ResourceStore> = listOf(store(typeA)),
         versionStores: List<ResourceVersionStore> = listOf(versionStore(typeA)),
         metadata: List<ResourceTypeMetadata> = listOf(metadata(typeA)),
-        mappers: List<ResourceMapper<*, *>> = listOf(mapper(typeA)),
+        mappers: List<ResourceMapper<*>> = listOf(mapper(typeA)),
         rdfWriters: List<ResourceRdfWriter> = listOf(rdfWriter(typeA)),
     ) = ResourceRegistry(stores, versionStores, metadata, mappers, rdfWriters)
 

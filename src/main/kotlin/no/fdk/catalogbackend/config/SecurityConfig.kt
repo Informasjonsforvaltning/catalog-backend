@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
@@ -24,6 +25,7 @@ class SecurityConfig(@param:Value("\${application.cors.originPatterns}") private
                     allowedOriginPatterns = corsOriginPatterns.toList()
                     allowedMethods = listOf("GET", "POST", "OPTIONS", "DELETE", "PATCH")
                     allowedHeaders = listOf("*")
+                    exposedHeaders = listOf(HttpHeaders.LOCATION, HttpHeaders.CONTENT_LOCATION)
                     maxAge = 3600L
 
                     logger.debug("CORS configuration allowed origin patterns: {}", allowedOriginPatterns)

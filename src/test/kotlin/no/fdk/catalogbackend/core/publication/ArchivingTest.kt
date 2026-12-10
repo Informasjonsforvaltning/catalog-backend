@@ -46,7 +46,7 @@ class ArchivingTest(
 
     private fun publish(id: String) = publicationService.publish(ARCHIVING_FAKE_RESOURCE, catalogId, id)
 
-    private fun graph(id: String) = rdfService.serializeResource(segment, id, Lang.TURTLE)
+    private fun graph(id: String) = rdfService.serializeResource(segment, id, Lang.TURTLE).body
 
     @Test
     fun `publishing archives the version and promotes 0_x to 1_0_0`() {

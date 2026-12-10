@@ -1,0 +1,6 @@
+@prefix dct: <http://purl.org/dc/terms/> .
+
+# {id} is replaced with the resource id by the test.
+<http://localhost:5050/archiving-fake-resources/{id}>
+        a                 <https://example.com/ns#FakeResource> ;
+        dct:title         "Title" .

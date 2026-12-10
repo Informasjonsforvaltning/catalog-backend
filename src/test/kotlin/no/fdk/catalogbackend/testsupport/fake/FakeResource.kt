@@ -3,7 +3,6 @@ package no.fdk.catalogbackend.testsupport.fake
 import jakarta.persistence.Entity
 import jakarta.persistence.Table
 import no.fdk.catalogbackend.core.model.ResourceType
-import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.CatalogResourceRepository
 import no.fdk.catalogbackend.core.persistence.JpaResourceStore
@@ -61,38 +60,19 @@ class FakeResourceMetadata : ResourceTypeMetadata {
 
 data class FakeValues(val title: String? = null, val description: String? = null, val internalNote: String? = null)
 
-data class FakeDto(
-    val id: String,
-    val catalogId: String,
-    val published: Boolean,
-    val publishedDate: java.time.Instant? = null,
-    val version: SemVer? = null,
-    val archived: Boolean = false,
-    val title: String?,
-    val description: String?,
-    val internalNote: String? = null,
-)
-
 /** Shared by both fake types; [mutableAfterArchivePaths] only matters for the archiving one. */
 abstract class FakeMapper(override val resourceType: ResourceType, override val mutableAfterArchivePaths: Set<String> = emptySet()) :
-    ResourceMapper<FakeValues, FakeDto> {
+    ResourceMapper<FakeValues> {
+    override val valuesClass = FakeValues::class.java
+
     override fun toPayload(values: FakeValues): Map<String, Any?> =
         mapOf("title" to values.title, "description" to values.description, "internalNote" to values.internalNote)
 
-    override fun toDto(resource: CatalogResourceEntity, version: ResourceVersionEntity): FakeDto = FakeDto(
-        id = resource.id,
-        catalogId = resource.catalogId,
-        published = resource.published,
-        publishedDate = resource.publishedDate,
-        version = version.version,
-        archived = version.archived,
-        title = version.data?.get("title") as String?,
-        description = version.data?.get("description") as String?,
-        internalNote = version.data?.get("internalNote") as String?,
+    override fun toValues(payload: Map<String, Any?>?): FakeValues = FakeValues(
+        title = payload?.get("title") as String?,
+        description = payload?.get("description") as String?,
+        internalNote = payload?.get("internalNote") as String?,
     )
-
-    override fun toValues(dto: FakeDto): FakeValues =
-        FakeValues(title = dto.title, description = dto.description, internalNote = dto.internalNote)
 }
 
 @Component
@@ -169,7 +149,7 @@ class ArchivingFakeResourceMetadata : ResourceTypeMetadata {
 }
 
 @Component
-class ArchivingFakeResourceMapper : FakeMapper(ARCHIVING_FAKE_RESOURCE, setOf("/internalNote"))
+class ArchivingFakeResourceMapper : FakeMapper(ARCHIVING_FAKE_RESOURCE, setOf("/content/internalNote"))
 
 @Component
 class ArchivingFakeResourceRdfWriter(resourceUriService: ResourceUriService) : FakeRdfWriter(ARCHIVING_FAKE_RESOURCE, resourceUriService)

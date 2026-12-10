@@ -1,6 +1,7 @@
 package no.fdk.catalogbackend.core.spi
 
 import no.fdk.catalogbackend.core.model.ResourceType
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 
 /**
@@ -19,6 +20,9 @@ interface ResourceVersionStore {
     fun findCurrentVersions(resourceIds: Collection<String>): Map<String, ResourceVersionEntity>
 
     fun findVersion(catalogId: String, versionId: String): ResourceVersionEntity?
+
+    /** The version of a resource with this number, if it has been published. */
+    fun findPublishedVersion(resourceId: String, version: SemVer): ResourceVersionEntity?
 
     fun findByIds(versionIds: Collection<String>): List<ResourceVersionEntity>
 

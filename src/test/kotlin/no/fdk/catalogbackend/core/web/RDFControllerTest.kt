@@ -20,6 +20,8 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -142,13 +144,37 @@ class RDFControllerTest(
         assertTrue(checkIfIsomorphicAndPrintDiff(actual, loadTurtle("rdf/information_model.ttl"), "rdf-endpoint", logger))
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["1.0.0", "2.0.0", "latest"])
+    fun `an information model has no version graphs`(version: String) {
+        persistPublished()
+
+        mockMvc
+            .get("/graphs/information-models/model-1?version=$version") {
+                header(HttpHeaders.ACCEPT, "text/turtle")
+            }.andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `an information model graph names no version location`() {
+        persistPublished()
+
+        mockMvc
+            .get("/graphs/information-models/model-1") {
+                header(HttpHeaders.ACCEPT, "text/turtle")
+            }.andExpect {
+                status { isOk() }
+                header { doesNotExist(HttpHeaders.CONTENT_LOCATION) }
+            }
+    }
+
     @Test
     fun `unpublished resources are not exposed on the public rdf endpoints`() {
         val location = mockMvc
             .post("/catalogs/$CATALOG_ID/information-models") {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title": {"nb": "Utkast"}}"""
+                content = """{"content":{"title": {"nb": "Utkast"}}}"""
             }.andExpect { status { isCreated() } }
             .andReturn()
             .response
@@ -227,5 +253,25 @@ class RDFControllerTest(
         val actual = ModelFactory.createDefaultModel().read(StringReader(body), null, Lang.JSONLD.name)
         assertTrue(actual.size() > 0)
         assertTrue(actual.createRDFResponse(Lang.TURTLE).isNotBlank())
+    }
+
+    @Test
+    fun `content type names the serialized language and is not sniffable`() {
+        persistPublished(id = "model-mixed-accept")
+
+        // Jena picks the language from the first match in its own order (turtle), Spring would otherwise pick ld+json
+        val body = mockMvc
+            .get("/graphs/information-models/model-mixed-accept") {
+                header(HttpHeaders.ACCEPT, "application/ld+json, text/turtle")
+            }.andExpect {
+                status { isOk() }
+                content { contentType("text/turtle;charset=UTF-8") }
+                header { string("X-Content-Type-Options", "nosniff") }
+            }.andReturn()
+            .response
+            .contentAsString
+
+        val actual = ModelFactory.createDefaultModel().read(StringReader(body), null, "TURTLE")
+        assertTrue(actual.size() > 0)
     }
 }

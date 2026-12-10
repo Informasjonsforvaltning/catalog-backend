@@ -1,7 +1,13 @@
 package no.fdk.catalogbackend.core.web
 
 import no.fdk.catalogbackend.core.model.JsonPatchOperation
+import no.fdk.catalogbackend.core.model.ResourceRegistration
+import no.fdk.catalogbackend.core.model.ResourceResponse
 import no.fdk.catalogbackend.core.model.ResourceType
+import no.fdk.catalogbackend.core.model.ResourceVersionInfo
+import no.fdk.catalogbackend.core.model.SemVer
+import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
+import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.publication.PublicationService
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.core.service.JsonPatchService
@@ -12,7 +18,8 @@ import org.springframework.stereotype.Component
 import java.net.URI
 
 /**
- * Shared CRUD and publish orchestration for resource controllers.
+ * Shared CRUD and publish orchestration for resource controllers. Every response is a [ResourceResponse].
+ * The types [ResourceMapper] handles its content, core handles top level and version.
  */
 @Component
 class CatalogResourceOperations(
@@ -20,46 +27,72 @@ class CatalogResourceOperations(
     private val patchService: JsonPatchService,
     private val publicationService: PublicationService,
 ) {
-    fun <V : Any, D : Any> findAll(resourceType: ResourceType, catalogId: String, mapper: ResourceMapper<V, D>): List<D> =
-        service.findAll(resourceType, catalogId).map { mapper.toDto(it) }
+    fun <V : Any> findAll(resourceType: ResourceType, catalogId: String, mapper: ResourceMapper<V>): List<ResourceResponse<V>> =
+        service.findAll(resourceType, catalogId).map { it.toResponse(mapper) }
 
-    fun <V : Any, D : Any> findById(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V, D>): D =
-        mapper.toDto(service.findCurrent(resourceType, catalogId, id))
+    fun <V : Any> findById(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
+        service.findCurrent(resourceType, catalogId, id).toResponse(mapper)
 
-    fun <V : Any, D : Any> register(
+    /** Every version of a resource, highest version first, without content. */
+    fun listVersions(resourceType: ResourceType, catalogId: String, id: String): List<ResourceVersionInfo> {
+        val (resource, versions) = service.findVersions(resourceType, catalogId, id)
+        return versions.map { it.info(resource) }
+    }
+
+    /** One version of a resource. */
+    fun <V : Any> getVersion(
+        resourceType: ResourceType,
+        catalogId: String,
+        id: String,
+        versionId: String,
+        mapper: ResourceMapper<V>,
+    ): ResourceResponse<V> = service.findVersion(resourceType, catalogId, id, versionId).toResponse(mapper)
+
+    fun <V : Any> register(
         resourceType: ResourceType,
         catalogId: String,
         pathSegment: String,
-        values: V,
-        mapper: ResourceMapper<V, D>,
+        registration: ResourceRegistration<V>,
+        mapper: ResourceMapper<V>,
         validate: (V) -> Unit = {},
     ): ResponseEntity<Void> {
-        validate(values)
-        val created = service.register(resourceType, catalogId, mapper.toPayload(values), mapper.versionOf(values))
+        validate(registration.content)
+        val created = service.register(resourceType, catalogId, mapper.toPayload(registration.content), registration.version?.number)
         return ResponseEntity.created(URI.create("/catalogs/$catalogId/$pathSegment/${created.resource.id}")).build()
     }
 
-    fun <V : Any, D : Any> patch(
+    /**
+     * Applies a JSON Patch to the current version, addressed as in [ResourceResponse]. An open version accepts changes
+     * to `/content` and `/version/number`, and archived archived one only to the mapper's `mutableAfterArchivePaths`.
+     */
+    fun <V : Any> patch(
         resourceType: ResourceType,
         catalogId: String,
         id: String,
         operations: List<JsonPatchOperation>,
-        mapper: ResourceMapper<V, D>,
-        dtoClass: Class<D>,
+        mapper: ResourceMapper<V>,
         validate: (V) -> Unit = {},
-    ): D {
+    ): ResourceResponse<V> {
         val current = service.findCurrent(resourceType, catalogId, id)
-        val allowedPaths = if (current.version.archived) mapper.mutableAfterArchivePaths else null
-        val patched = patchService.patch(mapper.toDto(current), operations, dtoClass, allowedPaths)
-        val values = mapper.toValues(patched)
+        val patched = if (current.version.archived) {
+            patchService.patch(current.toResponse(mapper), operations, mapper.mutableAfterArchivePaths) {
+                "Path(s) $it cannot be changed on an archived version."
+            }
+        } else {
+            patchService.patch(current.toResponse(mapper), operations, OPEN_VERSION_PATHS) {
+                "Path(s) $it cannot be changed, only ${OPEN_VERSION_PATHS.sorted().joinToString(" and ")}."
+            }
+        }
+        val values = patchService.read(patched, CONTENT, mapper.valuesClass)
+        val number = patchService.read(patched, VERSION_NUMBER, SemVer::class.java)
         validate(values)
-        val updated = service.update(resourceType, catalogId, id, mapper.toPayload(values), mapper.versionOf(values))
+        val updated = service.update(resourceType, catalogId, id, mapper.toPayload(values), number)
         publicationService.triggerHarvestIfPublished(resourceType, catalogId, updated.changesPublicRdf())
-        return mapper.toDto(updated)
+        return updated.toResponse(mapper)
     }
 
-    fun <V : Any, D : Any> archive(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V, D>): D =
-        mapper.toDto(service.archive(resourceType, catalogId, id))
+    fun <V : Any> archive(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
+        service.archive(resourceType, catalogId, id).toResponse(mapper)
 
     /** Creates the next version of an archivable type's resource, see [CatalogResourceService.createVersion]. */
     fun createVersion(resourceType: ResourceType, catalogId: String, pathSegment: String, id: String): ResponseEntity<Void> {
@@ -71,11 +104,11 @@ class CatalogResourceOperations(
         service.deleteVersion(resourceType, catalogId, id, versionId)
     }
 
-    fun <V : Any, D : Any> publish(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V, D>): D =
-        mapper.toDto(publicationService.publish(resourceType, catalogId, id))
+    fun <V : Any> publish(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
+        publicationService.publish(resourceType, catalogId, id).toResponse(mapper)
 
-    fun <V : Any, D : Any> unpublish(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V, D>): D =
-        mapper.toDto(publicationService.unpublish(resourceType, catalogId, id))
+    fun <V : Any> unpublish(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
+        publicationService.unpublish(resourceType, catalogId, id).toResponse(mapper)
 
     fun delete(resourceType: ResourceType, catalogId: String, id: String) {
         service.delete(resourceType, catalogId, id)
@@ -85,6 +118,34 @@ class CatalogResourceOperations(
     private fun VersionedResource.changesPublicRdf(): Boolean =
         resource.published && resource.latestPublishedVersionId == version.id && !version.archived
 
-    private fun <V : Any, D : Any> ResourceMapper<V, D>.toDto(versioned: VersionedResource): D =
-        toDto(versioned.resource, versioned.version)
+    private fun <V : Any> VersionedResource.toResponse(mapper: ResourceMapper<V>): ResourceResponse<V> = ResourceResponse(
+        id = resource.id,
+        catalogId = resource.catalogId,
+        uri = resource.uri,
+        created = resource.created,
+        lastModified = resource.lastModified,
+        published = resource.published,
+        publishedDate = resource.publishedDate,
+        latestPublishedVersionId = resource.latestPublishedVersionId,
+        version = version.info(resource),
+        content = mapper.toValues(version.data),
+    )
+
+    private fun ResourceVersionEntity.info(resource: CatalogResourceEntity) = ResourceVersionInfo(
+        id = id,
+        resourceId = resourceId,
+        number = version,
+        published = published,
+        publishedDate = publishedDate,
+        archived = archived,
+        latestPublished = id == resource.latestPublishedVersionId,
+        created = created,
+        lastModified = lastModified,
+    )
+
+    private companion object {
+        const val CONTENT = "/content"
+        const val VERSION_NUMBER = "/version/number"
+        val OPEN_VERSION_PATHS = setOf(CONTENT, VERSION_NUMBER)
+    }
 }

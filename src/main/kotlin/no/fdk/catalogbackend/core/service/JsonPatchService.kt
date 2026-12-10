@@ -4,57 +4,48 @@ import jakarta.json.Json
 import no.fdk.catalogbackend.core.model.JsonPatchOperation
 import no.fdk.catalogbackend.exception.BadRequestException
 import org.springframework.stereotype.Service
+import tools.jackson.databind.JsonNode
 import tools.jackson.databind.ObjectMapper
 import java.io.StringReader
 
 @Service
 class JsonPatchService(private val objectMapper: ObjectMapper) {
     /**
-     * Applies [operations] to [original]. When [allowedPaths] is given, every operation must stay within
-     * those paths (used for archived versions, where only a few fields may still change).
+     * Applies [operations] to the JSON form of [original] and returns the result as a tree.
+     * Every operations `path` and `from` must lie within [allowedPaths].
      */
-    fun <T : Any> patch(original: T, operations: List<JsonPatchOperation>, clazz: Class<T>, allowedPaths: Set<String>? = null): T {
+    fun patch(
+        original: Any,
+        operations: List<JsonPatchOperation>,
+        allowedPaths: Set<String>,
+        refusal: (String) -> String = { "Path(s) $it cannot be changed." },
+    ): JsonNode {
         if (operations.isEmpty()) throw BadRequestException("Patch document is empty.")
 
-        rejectImmutablePaths(operations)
-        if (allowedPaths != null) rejectPathsOutside(operations, allowedPaths)
+        val violations = operations
+            .flatMap { listOfNotNull(it.path, it.from) }
+            .filterNot { path -> allowedPaths.any { path == it || path.startsWith("$it/") } }
+            .distinct()
+        if (violations.isNotEmpty()) throw BadRequestException(refusal(violations.joinToString()))
 
         return try {
             val patch = Json.createReader(StringReader(objectMapper.writeValueAsString(operations))).readArray()
             val target = Json.createReader(StringReader(objectMapper.writeValueAsString(original))).readObject()
 
-            objectMapper.readValue(Json.createPatch(patch).apply(target).toString(), clazz)
+            objectMapper.readTree(Json.createPatch(patch).apply(target).toString())
         } catch (ex: Exception) {
             throw BadRequestException("Failed to apply patch: ${ex.message}")
         }
     }
 
-    private fun rejectImmutablePaths(operations: List<JsonPatchOperation>) {
-        val violations = operations
-            .flatMap { listOfNotNull(it.path, it.from) }
-            .filter { path -> IMMUTABLE_PATHS.any { path == it || path.startsWith("$it/") } }
-            .distinct()
-
-        if (violations.isNotEmpty()) {
-            throw BadRequestException("Patch operations on immutable path(s) ${violations.joinToString()} are not allowed.")
+    /** Reads the node at [pointer] in a patched tree into [clazz]. */
+    fun <T : Any> read(patched: JsonNode, pointer: String, clazz: Class<T>): T {
+        val node = patched.at(pointer)
+        if (node.isMissingNode || node.isNull) throw BadRequestException("Patch must leave $pointer in place.")
+        return try {
+            objectMapper.treeToValue(node, clazz)
+        } catch (ex: Exception) {
+            throw BadRequestException("Invalid value at $pointer: ${ex.message}")
         }
-    }
-
-    private fun rejectPathsOutside(operations: List<JsonPatchOperation>, allowedPaths: Set<String>) {
-        val violations = operations
-            .flatMap { listOfNotNull(it.path, it.from) }
-            .filterNot { path -> allowedPaths.any { path == it || path.startsWith("$it/") } }
-            .distinct()
-
-        if (violations.isNotEmpty()) {
-            throw BadRequestException("Path(s) ${violations.joinToString()} cannot be changed on an archived version.")
-        }
-    }
-
-    companion object {
-        val IMMUTABLE_PATHS = setOf("/id", "/catalogId", "/created", "/lastModified", "/published", "/publishedDate", "/uri", "/archived")
     }
 }
-
-inline fun <reified T : Any> JsonPatchService.patch(original: T, operations: List<JsonPatchOperation>): T =
-    patch(original, operations, T::class.java)

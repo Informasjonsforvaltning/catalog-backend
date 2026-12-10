@@ -14,9 +14,11 @@ import org.apache.jena.vocabulary.RDF
 import org.apache.jena.vocabulary.VCARD4
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.web.server.ResponseStatusException
 import java.io.StringWriter
 import java.net.URI
+import java.nio.charset.StandardCharsets
 
 private val logger = LoggerFactory.getLogger("no.fdk.catalogbackend.core.rdf.RdfUtils")
 
@@ -191,3 +193,6 @@ fun jenaLangFromAcceptHeader(accept: String?): Lang = when {
     accept.contains("*/*") -> Lang.TURTLE
     else -> throw ResponseStatusException(HttpStatus.NOT_ACCEPTABLE)
 }
+
+/** The Content-Type of a body serialized in [this] language. */
+fun Lang.mediaType(): MediaType = MediaType(MediaType.parseMediaType(headerString), StandardCharsets.UTF_8)

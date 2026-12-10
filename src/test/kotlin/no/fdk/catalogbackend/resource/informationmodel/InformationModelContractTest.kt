@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.resource.informationmodel
 
+import com.jayway.jsonpath.JsonPath
 import no.fdk.catalogbackend.config.ApplicationProperties
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.jwt.Access
@@ -67,10 +68,31 @@ class InformationModelContractTest(
     private fun minimalModelJson() =
         """
         {
-          "title": {"nb": "Modell"},
-          "description": {"nb": "Modellbeskrivelse"}
+          "content": {
+            "title": {"nb": "Modell"},
+            "description": {"nb": "Modellbeskrivelse"}
+          }
         }
         """.trimIndent()
+
+    @Test
+    fun `location of a registered model is exposed to cross-origin callers`() {
+        val response = mockMvc
+            .post("/catalogs/$CATALOG_ID/information-models") {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                header(HttpHeaders.ORIGIN, "https://example.org")
+                contentType = MediaType.APPLICATION_JSON
+                content = minimalModelJson()
+            }.andExpect {
+                status { isCreated() }
+                header { exists(HttpHeaders.LOCATION) }
+            }.andReturn()
+            .response
+
+        // Compare whole names: "Location" is also a substring of "Content-Location".
+        val exposed = response.getHeaders(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS).flatMap { it.split(",") }.map { it.trim() }
+        assertTrue(HttpHeaders.LOCATION in exposed, "Exposed headers were $exposed")
+    }
 
     @Test
     fun `full crud lifecycle`() {
@@ -82,8 +104,8 @@ class InformationModelContractTest(
             .get(location) { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
             .andExpect {
                 status { isOk() }
-                jsonPath("$.title.nb") { value("Modell") }
-                jsonPath("$.description.nb") { value("Modellbeskrivelse") }
+                jsonPath("$.content.title.nb") { value("Modell") }
+                jsonPath("$.content.description.nb") { value("Modellbeskrivelse") }
                 jsonPath("$.published") { value(false) }
                 jsonPath("$.uri") { value("${applicationProperties.resourceIdentifierHost}/information-models/$id") }
             }
@@ -92,10 +114,10 @@ class InformationModelContractTest(
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/title/nb","value":"Oppdatert"}]"""
+                content = """[{"op":"replace","path":"/content/title/nb","value":"Oppdatert"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.title.nb") { value("Oppdatert") }
+                jsonPath("$.content.title.nb") { value("Oppdatert") }
             }
 
         mockMvc
@@ -103,10 +125,10 @@ class InformationModelContractTest(
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
                 content =
-                    """[{"op":"add","path":"/status","value":"http://publications.europa.eu/resource/authority/product-status/PRODUCTION"}]"""
+                    """[{"op":"add","path":"/content/status","value":"http://publications.europa.eu/resource/authority/product-status/PRODUCTION"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.status") { value("http://publications.europa.eu/resource/authority/product-status/PRODUCTION") }
+                jsonPath("$.content.status") { value("http://publications.europa.eu/resource/authority/product-status/PRODUCTION") }
             }
 
         mockMvc
@@ -114,93 +136,80 @@ class InformationModelContractTest(
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
                 content =
-                    """[{"op":"replace","path":"/status","value":"http://publications.europa.eu/resource/authority/product-status/PHASED_OUT"}]"""
+                    """[{"op":"replace","path":"/content/status","value":"http://publications.europa.eu/resource/authority/product-status/PHASED_OUT"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.status") { value("http://publications.europa.eu/resource/authority/product-status/PHASED_OUT") }
+                jsonPath("$.content.status") { value("http://publications.europa.eu/resource/authority/product-status/PHASED_OUT") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"remove","path":"/status"}]"""
+                content = """[{"op":"remove","path":"/content/status"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.status") { doesNotExist() }
+                jsonPath("$.content.status") { doesNotExist() }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"add","path":"/homepage","value":"https://example.com/models/model-1"}]"""
+                content = """[{"op":"add","path":"/content/homepage","value":"https://example.com/models/model-1"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.homepage") { value("https://example.com/models/model-1") }
+                jsonPath("$.content.homepage") { value("https://example.com/models/model-1") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/homepage","value":"https://example.com/models/updated"}]"""
+                content = """[{"op":"replace","path":"/content/homepage","value":"https://example.com/models/updated"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.homepage") { value("https://example.com/models/updated") }
+                jsonPath("$.content.homepage") { value("https://example.com/models/updated") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"remove","path":"/homepage"}]"""
+                content = """[{"op":"remove","path":"/content/homepage"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.homepage") { doesNotExist() }
+                jsonPath("$.content.homepage") { doesNotExist() }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"add","path":"/creator","value":"https://example.com/organizations/910244132"}]"""
+                content = """[{"op":"add","path":"/content/creator","value":"https://example.com/organizations/910244132"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.creator") { value("https://example.com/organizations/910244132") }
+                jsonPath("$.content.creator") { value("https://example.com/organizations/910244132") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/creator","value":"https://example.com/organizations/123456789"}]"""
+                content = """[{"op":"replace","path":"/content/creator","value":"https://example.com/organizations/123456789"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.creator") { value("https://example.com/organizations/123456789") }
+                jsonPath("$.content.creator") { value("https://example.com/organizations/123456789") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"remove","path":"/creator"}]"""
+                content = """[{"op":"remove","path":"/content/creator"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.creator") { doesNotExist() }
-            }
-
-        mockMvc
-            .patch(location) {
-                header(HttpHeaders.AUTHORIZATION, bearer())
-                contentType = MediaType.APPLICATION_JSON
-                content =
-                    """[{"op":"add","path":"/relations","value":[{"type":"http://purl.org/dc/terms/replaces","source":"https://example.com/information-models/old"}]}]"""
-            }.andExpect {
-                status { isOk() }
-                jsonPath("$.relations.length()") { value(1) }
-                jsonPath("$.relations[0].type") { value("http://purl.org/dc/terms/replaces") }
-                jsonPath("$.relations[0].source") { value("https://example.com/information-models/old") }
+                jsonPath("$.content.creator") { doesNotExist() }
             }
 
         mockMvc
@@ -208,22 +217,12 @@ class InformationModelContractTest(
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
                 content =
-                    """[{"op":"replace","path":"/relations","value":[{"type":"http://purl.org/dc/terms/isReplacedBy","source":"https://example.com/information-models/new"},{"type":"http://purl.org/dc/terms/hasPart","source":"https://example.com/information-models/part"}]}]"""
+                    """[{"op":"add","path":"/content/relations","value":[{"type":"http://purl.org/dc/terms/replaces","source":"https://example.com/information-models/old"}]}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.relations.length()") { value(2) }
-                jsonPath("$.relations[0].type") { value("http://purl.org/dc/terms/isReplacedBy") }
-                jsonPath("$.relations[1].source") { value("https://example.com/information-models/part") }
-            }
-
-        mockMvc
-            .patch(location) {
-                header(HttpHeaders.AUTHORIZATION, bearer())
-                contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"remove","path":"/relations"}]"""
-            }.andExpect {
-                status { isOk() }
-                jsonPath("$.relations") { doesNotExist() }
+                jsonPath("$.content.relations.length()") { value(1) }
+                jsonPath("$.content.relations[0].type") { value("http://purl.org/dc/terms/replaces") }
+                jsonPath("$.content.relations[0].source") { value("https://example.com/information-models/old") }
             }
 
         mockMvc
@@ -231,12 +230,22 @@ class InformationModelContractTest(
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
                 content =
-                    """[{"op":"add","path":"/hasFormat","value":[{"title":{"nb":"PNG-visning"},"language":"http://publications.europa.eu/resource/authority/language/NOB","format":"http://publications.europa.eu/resource/authority/file-type/PNG","seeAlso":"https://example.com/models/model-1.png"}]}]"""
+                    """[{"op":"replace","path":"/content/relations","value":[{"type":"http://purl.org/dc/terms/isReplacedBy","source":"https://example.com/information-models/new"},{"type":"http://purl.org/dc/terms/hasPart","source":"https://example.com/information-models/part"}]}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.hasFormat.length()") { value(1) }
-                jsonPath("$.hasFormat[0].title.nb") { value("PNG-visning") }
-                jsonPath("$.hasFormat[0].seeAlso") { value("https://example.com/models/model-1.png") }
+                jsonPath("$.content.relations.length()") { value(2) }
+                jsonPath("$.content.relations[0].type") { value("http://purl.org/dc/terms/isReplacedBy") }
+                jsonPath("$.content.relations[1].source") { value("https://example.com/information-models/part") }
+            }
+
+        mockMvc
+            .patch(location) {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content = """[{"op":"remove","path":"/content/relations"}]"""
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.content.relations") { doesNotExist() }
             }
 
         mockMvc
@@ -244,82 +253,95 @@ class InformationModelContractTest(
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
                 content =
-                    """[{"op":"replace","path":"/hasFormat","value":[{"title":{"nb":"JSON Schema"},"format":"http://publications.europa.eu/resource/authority/file-type/JSON","seeAlso":"https://example.com/models/model-1.json"}]}]"""
+                    """[{"op":"add","path":"/content/hasFormat","value":[{"title":{"nb":"PNG-visning"},"language":"http://publications.europa.eu/resource/authority/language/NOB","format":"http://publications.europa.eu/resource/authority/file-type/PNG","seeAlso":"https://example.com/models/model-1.png"}]}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.hasFormat.length()") { value(1) }
-                jsonPath("$.hasFormat[0].title.nb") { value("JSON Schema") }
-                jsonPath("$.hasFormat[0].seeAlso") { value("https://example.com/models/model-1.json") }
+                jsonPath("$.content.hasFormat.length()") { value(1) }
+                jsonPath("$.content.hasFormat[0].title.nb") { value("PNG-visning") }
+                jsonPath("$.content.hasFormat[0].seeAlso") { value("https://example.com/models/model-1.png") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"remove","path":"/hasFormat"}]"""
+                content =
+                    """[{"op":"replace","path":"/content/hasFormat","value":[{"title":{"nb":"JSON Schema"},"format":"http://publications.europa.eu/resource/authority/file-type/JSON","seeAlso":"https://example.com/models/model-1.json"}]}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.hasFormat") { doesNotExist() }
+                jsonPath("$.content.hasFormat.length()") { value(1) }
+                jsonPath("$.content.hasFormat[0].title.nb") { value("JSON Schema") }
+                jsonPath("$.content.hasFormat[0].seeAlso") { value("https://example.com/models/model-1.json") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"add","path":"/issued","value":"2026-01-10"}]"""
+                content = """[{"op":"remove","path":"/content/hasFormat"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.issued") { value("2026-01-10") }
+                jsonPath("$.content.hasFormat") { doesNotExist() }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/issued","value":"2026-02-01"}]"""
+                content = """[{"op":"add","path":"/content/issued","value":"2026-01-10"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.issued") { value("2026-02-01") }
+                jsonPath("$.content.issued") { value("2026-01-10") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"remove","path":"/issued"}]"""
+                content = """[{"op":"replace","path":"/content/issued","value":"2026-02-01"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.issued") { doesNotExist() }
+                jsonPath("$.content.issued") { value("2026-02-01") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"add","path":"/modified","value":"2026-03-15"}]"""
+                content = """[{"op":"remove","path":"/content/issued"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.modified") { value("2026-03-15") }
+                jsonPath("$.content.issued") { doesNotExist() }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/modified","value":"2026-04-01"}]"""
+                content = """[{"op":"add","path":"/content/modified","value":"2026-03-15"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.modified") { value("2026-04-01") }
+                jsonPath("$.content.modified") { value("2026-03-15") }
             }
 
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"remove","path":"/modified"}]"""
+                content = """[{"op":"replace","path":"/content/modified","value":"2026-04-01"}]"""
             }.andExpect {
                 status { isOk() }
-                jsonPath("$.modified") { doesNotExist() }
+                jsonPath("$.content.modified") { value("2026-04-01") }
+            }
+
+        mockMvc
+            .patch(location) {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content = """[{"op":"remove","path":"/content/modified"}]"""
+            }.andExpect {
+                status { isOk() }
+                jsonPath("$.content.modified") { doesNotExist() }
             }
 
         mockMvc
@@ -340,15 +362,169 @@ class InformationModelContractTest(
     }
 
     @Test
-    fun `patching an immutable path is rejected`() {
+    fun `versions are listed and looked up by version id`() {
         val location = createModel()
-
+        val id = location.substringAfterLast("/")
         mockMvc
             .patch(location) {
                 header(HttpHeaders.AUTHORIZATION, bearer())
                 contentType = MediaType.APPLICATION_JSON
-                content = """[{"op":"replace","path":"/id","value":"hijacked"}]"""
+                content = """[{"op":"replace","path":"/version/number","value":"2.3.4"}]"""
+            }.andExpect { status { isOk() } }
+
+        val versionId = mockMvc
+            .get("$location/versions") { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.length()") { value(1) }
+                jsonPath("$[0].resourceId") { value(id) }
+                jsonPath("$[0].number") { value("2.3.4") }
+                jsonPath("$[0].published") { value(false) }
+                jsonPath("$[0].archived") { value(false) }
+                jsonPath("$[0].latestPublished") { value(false) }
+            }.andReturn()
+            .response
+            .contentAsString
+            .let { JsonPath.read<String>(it, "$[0].id") }
+
+        mockMvc
+            .get("$location/versions/$versionId") { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.id") { value(id) }
+                jsonPath("$.content.title.nb") { value("Modell") }
+                jsonPath("$.version.number") { value("2.3.4") }
+            }
+    }
+
+    @Test
+    fun `an unknown version or one of another resource is not found`() {
+        val location = createModel()
+        val otherVersionId = mockMvc
+            .get("${createModel()}/versions") { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andReturn()
+            .response
+            .contentAsString
+            .let { JsonPath.read<String>(it, "$[0].id") }
+
+        mockMvc
+            .get("$location/versions/unknown") { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect { status { isNotFound() } }
+        mockMvc
+            .get("$location/versions/$otherVersionId") { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect { status { isNotFound() } }
+        mockMvc
+            .get("/catalogs/$CATALOG_ID/information-models/unknown/versions") { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect { status { isNotFound() } }
+    }
+
+    @Test
+    fun `version routes require read access to the catalog`() {
+        val location = createModel()
+
+        mockMvc.get("$location/versions").andExpect { status { isUnauthorized() } }
+        mockMvc.get("$location/versions/any").andExpect { status { isUnauthorized() } }
+        mockMvc
+            .get("$location/versions") { header(HttpHeaders.AUTHORIZATION, bearer(Access.WRONG_ORG_WRITE)) }
+            .andExpect { status { isForbidden() } }
+        mockMvc
+            .get("$location/versions/any") { header(HttpHeaders.AUTHORIZATION, bearer(Access.WRONG_ORG_WRITE)) }
+            .andExpect { status { isForbidden() } }
+    }
+
+    @Test
+    fun `registration may set the first version number`() {
+        val location = createModel("""{"version":{"number":"1.2.0"},"content":{"title":{"nb":"Modell"}}}""")
+
+        mockMvc
+            .get(location) { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.version.number") { value("1.2.0") }
+                jsonPath("$.content.title.nb") { value("Modell") }
+                jsonPath("$.content.version") { doesNotExist() }
+            }
+    }
+
+    @Test
+    fun `a registration without a version number starts at 0_1_0`() {
+        val location = createModel()
+
+        mockMvc
+            .get(location) { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect { jsonPath("$.version.number") { value("0.1.0") } }
+    }
+
+    @Test
+    fun `a malformed version number is rejected on registration and patch`() {
+        mockMvc
+            .post("/catalogs/$CATALOG_ID/information-models") {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"version":{"number":"1.2"},"content":{"title":{"nb":"Modell"}}}"""
             }.andExpect { status { isBadRequest() } }
+
+        mockMvc
+            .patch(createModel()) {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content = """[{"op":"replace","path":"/version/number","value":"1.2"}]"""
+            }.andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `the response separates the resource state from the version state`() {
+        val location = createModel()
+        mockMvc
+            .post("$location/publish") { header(HttpHeaders.AUTHORIZATION, bearer()) }
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.published") { value(true) }
+                jsonPath("$.publishedDate") { exists() }
+                jsonPath("$.latestPublishedVersionId") { exists() }
+                jsonPath("$.version.published") { value(true) }
+                jsonPath("$.version.publishedDate") { exists() }
+                jsonPath("$.version.latestPublished") { value(true) }
+                jsonPath("$.version.archived") { value(false) }
+            }
+    }
+
+    @Test
+    fun `only content and the version number can be patched`() {
+        val location = createModel()
+
+        listOf("/id", "/published", "/uri", "/latestPublishedVersionId", "/version/archived", "/version/id", "/version").forEach { path ->
+            mockMvc
+                .patch(location) {
+                    header(HttpHeaders.AUTHORIZATION, bearer())
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """[{"op":"replace","path":"$path","value":"x"}]"""
+                }.andExpect { status { isBadRequest() } }
+        }
+    }
+
+    @Test
+    fun `the openapi document names the information model schemas`() {
+        mockMvc
+            .get("/v3/api-docs")
+            .andExpect {
+                status { isOk() }
+                jsonPath("$.components.schemas.InformationModel.properties.content['\$ref']") {
+                    value("#/components/schemas/InformationModelValues")
+                }
+                jsonPath("$.components.schemas.InformationModel.properties.version['\$ref']") {
+                    value("#/components/schemas/ResourceVersionInfo")
+                }
+                jsonPath("$.components.schemas.InformationModelRegistration.properties.content['\$ref']") {
+                    value("#/components/schemas/InformationModelValues")
+                }
+                jsonPath("$.components.schemas.ResourceVersionInfo.properties.number.type") { value("string") }
+                jsonPath(
+                    "$.paths['/catalogs/{catalogId}/information-models/{id}'].get.responses['200'].content['application/json'].schema['\$ref']",
+                ) {
+                    value("#/components/schemas/InformationModel")
+                }
+            }
     }
 
     @Test
@@ -358,7 +534,7 @@ class InformationModelContractTest(
             .post("/catalogs/$OTHER_CATALOG_ID/information-models") {
                 header(HttpHeaders.AUTHORIZATION, bearer(Access.WRONG_ORG_WRITE))
                 contentType = MediaType.APPLICATION_JSON
-                content = """{"title":{"nb":"Other"}}"""
+                content = """{"content":{"title":{"nb":"Other"}}}"""
             }.andExpect { status { isCreated() } }
 
         mockMvc
