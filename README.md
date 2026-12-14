@@ -14,7 +14,7 @@ These instructions will give you a copy of the project up and running on your lo
 
 Ensure you have the following installed:
 
-- Java 21
+- Java 25
 - Maven
 - Docker
 
