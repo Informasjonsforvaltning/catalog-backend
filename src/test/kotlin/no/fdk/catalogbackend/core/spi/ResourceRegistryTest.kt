@@ -2,6 +2,8 @@ package no.fdk.catalogbackend.core.spi
 
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
+import no.fdk.catalogbackend.core.search.SearchMappings.keyword
+import no.fdk.catalogbackend.core.search.SearchMappings.localizedText
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.doReturn
@@ -28,13 +30,26 @@ class ResourceRegistryTest {
 
     private fun rdfWriter(type: ResourceType) = mock<ResourceRdfWriter> { on { resourceType } doReturn type }
 
+    private fun searchDefinition(
+        type: ResourceType,
+        contentMapping: Map<String, Any> = mapOf("title" to localizedText(), "status" to keyword()),
+        textFields: List<SearchTextField> = listOf(SearchTextField("title")),
+        filters: Map<String, String> = mapOf("status" to "status"),
+    ) = mock<ResourceSearchDefinition> {
+        on { resourceType } doReturn type
+        on { this.contentMapping } doReturn contentMapping
+        on { this.textFields } doReturn textFields
+        on { this.filters } doReturn filters
+    }
+
     private fun registry(
         stores: List<ResourceStore> = listOf(store(typeA)),
         versionStores: List<ResourceVersionStore> = listOf(versionStore(typeA)),
         metadata: List<ResourceTypeMetadata> = listOf(metadata(typeA)),
         mappers: List<ResourceMapper<*>> = listOf(mapper(typeA)),
         rdfWriters: List<ResourceRdfWriter> = listOf(rdfWriter(typeA)),
-    ) = ResourceRegistry(stores, versionStores, metadata, mappers, rdfWriters)
+        searchDefinitions: List<ResourceSearchDefinition> = listOf(searchDefinition(typeA)),
+    ) = ResourceRegistry(stores, versionStores, metadata, mappers, rdfWriters, searchDefinitions)
 
     @Test
     fun `a fully registered type is resolvable`() {
@@ -46,6 +61,7 @@ class ResourceRegistryTest {
         assertEquals(typeA, registry.metadata(typeA).resourceType)
         assertEquals(typeA, registry.mapper(typeA).resourceType)
         assertEquals(typeA, registry.rdfWriter(typeA).resourceType)
+        assertEquals(typeA, registry.searchDefinition(typeA).resourceType)
         assertEquals(typeA, registry.resourceTypeForPathSegment("a"))
     }
 
@@ -77,13 +93,40 @@ class ResourceRegistryTest {
     }
 
     @Test
+    fun `a type missing its search definition fails startup`() {
+        val exception = assertFailsWith<IllegalArgumentException> {
+            registry(searchDefinitions = emptyList())
+        }
+
+        assertEquals("Incomplete resource type registration: A is missing search definition", exception.message)
+    }
+
+    @Test
+    fun `two search definitions for one type fail startup`() {
+        val exception = assertFailsWith<IllegalArgumentException> {
+            registry(searchDefinitions = listOf(searchDefinition(typeA), searchDefinition(typeA)))
+        }
+
+        assertEquals("More than one search definition registered for resource type(s) A", exception.message)
+    }
+
+    @Test
+    fun `an invalid search definition fails startup and names its problems`() {
+        val exception = assertFailsWith<IllegalArgumentException> {
+            registry(searchDefinitions = listOf(searchDefinition(typeA, textFields = listOf(SearchTextField("status")))))
+        }
+
+        assertEquals("Invalid search definition: A: text field status is not a localizedText() mapping", exception.message)
+    }
+
+    @Test
     fun `a type contributing only a mapper fails startup`() {
         val exception = assertFailsWith<IllegalArgumentException> {
-            ResourceRegistry(emptyList(), emptyList(), emptyList(), listOf(mapper(typeA)), emptyList())
+            ResourceRegistry(emptyList(), emptyList(), emptyList(), listOf(mapper(typeA)), emptyList(), emptyList())
         }
 
         assertTrue(exception.message!!.contains("A is missing store, version store, metadata"))
-        assertTrue(exception.message!!.contains("rdf writer"))
+        assertTrue(exception.message!!.contains("rdf writer, search definition"))
     }
 
     @Test
@@ -104,6 +147,7 @@ class ResourceRegistryTest {
                 metadata = listOf(metadata(typeA, "shared"), metadata(typeB, "shared")),
                 mappers = listOf(mapper(typeA), mapper(typeB)),
                 rdfWriters = listOf(rdfWriter(typeA), rdfWriter(typeB)),
+                searchDefinitions = listOf(searchDefinition(typeA), searchDefinition(typeB)),
             )
         }
 
@@ -119,7 +163,7 @@ class ResourceRegistryTest {
 
     @Test
     fun `no registered types at all is allowed`() {
-        val registry = ResourceRegistry(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        val registry = ResourceRegistry(emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
 
         assertTrue(registry.resourceTypes.isEmpty())
         assertTrue(registry.stores().isEmpty())
@@ -138,6 +182,7 @@ class ResourceRegistryTest {
             listOf(metadata(typeA), metadata(typeB)),
             listOf(mapper(typeA), mapper(typeB)),
             listOf(rdfWriter(typeA), rdfWriter(typeB)),
+            listOf(searchDefinition(typeA), searchDefinition(typeB)),
         )
 
         assertEquals(listOf(typeA, typeB), registry.resourceTypes)
