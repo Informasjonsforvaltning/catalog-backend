@@ -4,6 +4,7 @@ import no.fdk.catalogbackend.core.rdf.RdfService
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.exception.BadRequestException
 import no.fdk.catalogbackend.exception.NotFoundException
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
 import org.apache.jena.riot.Lang
@@ -22,7 +23,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class PublicationServiceTest(
     @param:Autowired val service: CatalogResourceService,

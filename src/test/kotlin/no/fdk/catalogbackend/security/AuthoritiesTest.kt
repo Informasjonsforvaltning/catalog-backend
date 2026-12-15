@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.security
 
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.jwt.Access
 import no.fdk.catalogbackend.testsupport.jwt.CATALOG_ID
@@ -29,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class AuthoritiesTest(@param:Autowired val mockMvc: MockMvc) {
     companion object {

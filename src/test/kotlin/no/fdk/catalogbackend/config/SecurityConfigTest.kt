@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.config
 
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.jwt.Access
 import no.fdk.catalogbackend.testsupport.jwt.CATALOG_ID
@@ -23,7 +24,7 @@ import org.springframework.test.web.servlet.get
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 class SecurityConfigTest(@param:Autowired val mockMvc: MockMvc) {
     companion object {
         @JvmStatic

@@ -2,6 +2,8 @@ package no.fdk.catalogbackend.core.persistence
 
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.spi.ResourceStore
+import org.springframework.data.domain.PageRequest
+import org.springframework.data.domain.Sort
 import kotlin.reflect.KClass
 
 /**
@@ -29,6 +31,9 @@ abstract class JpaResourceStore<T : CatalogResourceEntity>(
         repository.findAllByCatalogIdAndPublishedIsTrue(catalogId)
 
     override fun findPublishedById(id: String): CatalogResourceEntity? = repository.findByIdAndPublishedIsTrue(id)
+
+    override fun findPage(page: Int, size: Int): List<CatalogResourceEntity> =
+        repository.findAll(PageRequest.of(page, size, Sort.by("id"))).content
 
     override fun save(entity: CatalogResourceEntity): CatalogResourceEntity = repository.save(entity.narrow())
 

@@ -7,6 +7,7 @@ import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.exception.BadRequestException
 import no.fdk.catalogbackend.exception.ConflictException
 import no.fdk.catalogbackend.exception.NotFoundException
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.ARCHIVING_FAKE_RESOURCE
 import no.fdk.catalogbackend.testsupport.fake.ArchivingFakeResourceVersionEntity
@@ -30,7 +31,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class ArchivingTest(
     @param:Autowired val service: CatalogResourceService,

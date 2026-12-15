@@ -3,6 +3,7 @@ package no.fdk.catalogbackend.core.web
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.checkIfIsomorphicAndPrintDiff
 import no.fdk.catalogbackend.testsupport.fake.ArchivingFakeResourceRepository
@@ -43,7 +44,7 @@ import kotlin.test.assertTrue
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 class VersionRdfContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowired val repository: ArchivingFakeResourceRepository) {
     private val logger = LoggerFactory.getLogger(javaClass)
 

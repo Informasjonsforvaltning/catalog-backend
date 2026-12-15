@@ -1,0 +1,195 @@
+package no.fdk.catalogbackend.core.search
+
+import co.elastic.clients.elasticsearch.ElasticsearchClient
+import co.elastic.clients.elasticsearch._types.VersionType
+import co.elastic.clients.elasticsearch._types.mapping.TypeMapping
+import co.elastic.clients.elasticsearch.core.bulk.BulkOperation
+import co.elastic.clients.elasticsearch.indices.IndexSettings
+import no.fdk.catalogbackend.core.model.ResourceType
+import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
+import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
+import no.fdk.catalogbackend.core.spi.ResourceRegistry
+import org.slf4j.LoggerFactory
+import org.springframework.jdbc.core.ConnectionCallback
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.stereotype.Component
+import tools.jackson.databind.ObjectMapper
+import java.io.StringReader
+import java.sql.Connection
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Creates, fills and swaps the physical indices, see [SearchIndexLayout].
+ *
+ * A rebuild fills a new index from Postgres while searches still read the old one,
+ * then moves the alias in one atomic step and deletes every other index of the type.
+ */
+@Component
+class SearchIndexManager(
+    private val client: ElasticsearchClient,
+    private val registry: ResourceRegistry,
+    private val documentFactory: SearchDocumentFactory,
+    private val properties: SearchProperties,
+    private val jdbcTemplate: JdbcTemplate,
+    private val objectMapper: ObjectMapper,
+) {
+    fun alias(resourceType: ResourceType): String =
+        SearchIndexLayout.alias(properties.indexPrefix, registry.metadata(resourceType).pathSegment)
+
+    fun hash(resourceType: ResourceType): String = SearchIndexLayout.hash(SearchIndexLayout.settings, mappings(resourceType))
+
+    /** The physical indices an alias points at. */
+    fun aliasTargets(resourceType: ResourceType): Set<String> = aliasTargets(alias(resourceType))
+
+    /** Whether the alias points at exactly one index, built from the current settings and mappings. */
+    fun isCurrent(resourceType: ResourceType): Boolean {
+        val targets = aliasTargets(resourceType)
+        return targets.size == 1 && SearchIndexLayout.isOfHash(targets.single(), alias(resourceType), hash(resourceType))
+    }
+
+    /** Builds a new index of every resource of the type and moves the alias to it. */
+    fun rebuild(resourceType: ResourceType): Boolean = withLock(resourceType) { rebuildLocked(resourceType) } ?: false
+
+    /** A bulk operation indexing the resource with its current version into [index]. */
+    fun indexOperation(
+        index: String,
+        resourceType: ResourceType,
+        resource: CatalogResourceEntity,
+        version: ResourceVersionEntity,
+    ): BulkOperation = BulkOperation.of { operation ->
+        operation.index { indexing ->
+            indexing.index(index)
+                .id(resource.id)
+                .version(documentFactory.documentVersion(resource))
+                .versionType(VersionType.External)
+                .document(documentFactory.document(resourceType, resource, version))
+        }
+    }
+
+    /** Runs [operations], a version conflict means a newer state is already indexed. */
+    fun bulk(operations: List<BulkOperation>) {
+        if (operations.isEmpty()) return
+        val response = client.bulk { it.operations(operations) }
+        if (!response.errors()) return
+        val failures = response.items().mapNotNull { item -> item.error()?.takeIf { item.status() != VERSION_CONFLICT } }
+        check(failures.isEmpty()) { "Bulk indexing failed for ${failures.size} document(s), first: ${failures.first().reason()}" }
+    }
+
+    private val lastSuffix = AtomicLong()
+
+    private fun nextSuffix(): Long = lastSuffix.updateAndGet { maxOf(it + 1, System.currentTimeMillis()) }
+
+    fun lockKey(resourceType: ResourceType): Long = "search-index:${resourceType.key}".hashCode().toLong()
+
+    private fun rebuildLocked(resourceType: ResourceType): Boolean {
+        val alias = alias(resourceType)
+        val mappings = mappings(resourceType)
+        val name = SearchIndexLayout.physicalName(
+            alias,
+            SearchIndexLayout.hash(SearchIndexLayout.settings, mappings),
+            nextSuffix(),
+        )
+
+        createIndex(name, mappings)
+        try {
+            val count = load(resourceType, name)
+            client.indices().refresh { it.index(name) }
+            moveAlias(alias, name)
+            logger.info("Search index {} now serves {} with {} resource(s)", name, alias, count)
+        } catch (e: Exception) {
+            runCatching { client.indices().delete { it.index(name) } }
+            throw e
+        }
+        deleteAllBut(alias, name)
+        return true
+    }
+
+    private fun createIndex(name: String, mappings: Map<String, Any>) {
+        client.indices().create { request ->
+            request.index(name)
+                .settings(IndexSettings.of { it.withJson(StringReader(objectMapper.writeValueAsString(SearchIndexLayout.settings))) })
+                .mappings(TypeMapping.of { it.withJson(StringReader(objectMapper.writeValueAsString(mappings))) })
+        }
+    }
+
+    /** Indexes every resource of the type into [index], a page at a time. */
+    private fun load(resourceType: ResourceType, index: String): Int {
+        val store = registry.store(resourceType)
+        val versionStore = registry.versionStore(resourceType)
+        var page = 0
+        var total = 0
+        do {
+            val resources = store.findPage(page++, PAGE_SIZE)
+            val versions = versionStore.findCurrentVersions(resources.map { it.id })
+            val operations = resources.mapNotNull { resource ->
+                versions[resource.id]?.let { indexOperation(index, resourceType, resource, it) }
+            }
+            bulk(operations)
+            total += operations.size
+        } while (resources.size == PAGE_SIZE)
+        return total
+    }
+
+    private fun moveAlias(alias: String, index: String) {
+        val current = aliasTargets(alias)
+        if (current.isEmpty()) deleteIndexNamedLikeAlias(alias)
+        client.indices().updateAliases { request ->
+            current.forEach { old -> request.actions { action -> action.remove { it.index(old).alias(alias) } } }
+            request.actions { action -> action.add { it.index(index).alias(alias) } }
+        }
+    }
+
+    private fun deleteIndexNamedLikeAlias(alias: String) {
+        if (client.indices().exists { it.index(alias) }.value()) {
+            logger.warn("Deleting index {}, which takes the name of the search alias", alias)
+            client.indices().delete { it.index(alias) }
+        }
+    }
+
+    private fun deleteAllBut(alias: String, keep: String) {
+        val stale = client.indices().get { it.index(SearchIndexLayout.physicalPattern(alias)) }.indices().keys - keep
+        stale.forEach { index ->
+            runCatching {
+                client.indices().delete { it.index(index) }
+            }.onFailure { logger.warn("Could not delete stale search index {}", index, it) }
+        }
+    }
+
+    private fun aliasTargets(alias: String): Set<String> = if (client.indices().existsAlias {
+            it.name(alias)
+        }.value()
+    ) {
+        client.indices().getAlias { it.name(alias) }.aliases().keys
+    } else {
+        emptySet()
+    }
+
+    private fun mappings(resourceType: ResourceType): Map<String, Any> =
+        SearchIndexLayout.mappings(registry.searchDefinition(resourceType).contentMapping)
+
+    private fun <T> withLock(resourceType: ResourceType, block: () -> T): T? = jdbcTemplate.execute(
+        ConnectionCallback { connection ->
+            val key = lockKey(resourceType)
+            if (!connection.advisory("pg_try_advisory_lock", key)) {
+                logger.info("Another instance is rebuilding the search index of {}", resourceType)
+                return@ConnectionCallback null
+            }
+            try {
+                block()
+            } finally {
+                connection.advisory("pg_advisory_unlock", key)
+            }
+        },
+    )
+
+    private fun Connection.advisory(function: String, key: Long): Boolean = prepareStatement("SELECT $function(?)").use { statement ->
+        statement.setLong(1, key)
+        statement.executeQuery().use { it.next() && it.getBoolean(1) }
+    }
+
+    private companion object {
+        val logger = LoggerFactory.getLogger(SearchIndexManager::class.java)
+        const val PAGE_SIZE = 500
+        const val VERSION_CONFLICT = 409
+    }
+}

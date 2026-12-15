@@ -5,6 +5,7 @@ import com.github.tomakehurst.wiremock.client.WireMock.post
 import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
 import com.jayway.jsonpath.JsonPath
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.ArchivingFakeResourceRepository
 import no.fdk.catalogbackend.testsupport.jwt.Access
@@ -36,7 +37,7 @@ import kotlin.test.assertTrue
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 class ArchivingContractTest(@param:Autowired val mockMvc: MockMvc, @param:Autowired val repository: ArchivingFakeResourceRepository) {
     companion object {
         @JvmStatic

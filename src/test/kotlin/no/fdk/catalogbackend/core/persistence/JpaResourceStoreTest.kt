@@ -3,6 +3,7 @@ package no.fdk.catalogbackend.core.persistence
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceException
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
 import no.fdk.catalogbackend.testsupport.fake.FakeResourceEntity
@@ -23,7 +24,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry, @param:Autowired val entityManager: EntityManager) {
     private val store = { registry.store(FAKE_RESOURCE) }
