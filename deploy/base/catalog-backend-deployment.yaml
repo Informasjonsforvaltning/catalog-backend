@@ -23,6 +23,37 @@ spec:
         prometheus.io/path: "/prometheus"
         prometheus.io/port: "8080"
     spec:
+      volumes:
+        # The CA behind the Elasticsearch certificate, which outlives its renewals.
+        - name: internal-ca
+          configMap:
+            name: internal-ca
+        - name: keystore-volume
+          emptyDir:
+            sizeLimit: 10Mi
+      initContainers:
+        - name: pem-to-keystore
+          image: eclipse-temurin:25-jre-alpine
+          env:
+            - name: keystore_jks
+              value: /var/secrets/elastic/keystores/keystore.jks
+            - name: KEYSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-backend
+                  key: KEYSTORE_PASSWORD
+          command: ["/bin/sh"]
+          args:
+            [
+              "-c",
+              "keytool -noprompt -importcert -alias internal-ca -file /var/secrets/internal-ca/ca.crt -keystore $keystore_jks -storepass $KEYSTORE_PASSWORD",
+            ]
+          volumeMounts:
+            - name: keystore-volume
+              mountPath: /var/secrets/elastic/keystores
+            - name: internal-ca
+              mountPath: /var/secrets/internal-ca
+              readOnly: true
       containers:
         - name: catalog-backend
           env:
@@ -83,6 +114,28 @@ spec:
                 secretKeyRef:
                   name: commonurl
                   key: ORGANIZATION_CATALOG_BASE_URI
+            - name: ELASTIC_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: elasticsearch-es
+                  key: ELASTIC_HOST
+            - name: ELASTIC_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-backend
+                  key: ELASTIC_USERNAME
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-backend
+                  key: ELASTIC_PASSWORD
+            - name: ELASTIC_KEYSTORE_PATH
+              value: /var/secrets/elastic/keystores/keystore.jks
+            - name: ELASTIC_KEYSTORE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: catalog-backend
+                  key: KEYSTORE_PASSWORD
           image: catalog-backend
           imagePullPolicy: Always
           ports:
@@ -103,6 +156,10 @@ spec:
             periodSeconds: 30
             successThreshold: 1
             failureThreshold: 5
+          volumeMounts:
+            - name: keystore-volume
+              mountPath: /var/secrets/elastic/keystores
+              readOnly: true
           resources:
             requests:
               cpu: 20m

@@ -19,6 +19,9 @@ management:
         health: ready
       exposure:
         include: health, info, prometheus
+  health:
+    elasticsearch:
+      enabled: false
   metrics:
     tags:
       application: catalog-backend
@@ -48,12 +51,34 @@ spring:
           authorities-claim-name: authorities
           authority-prefix: ""
           authorities-claim-delimiter: ","
+  elasticsearch:
+    uris: https://${ELASTIC_HOST}
+    username: ${ELASTIC_USERNAME}
+    password: ${ELASTIC_PASSWORD}
 application:
   resourceIdentifierHost: ${RESOURCE_IDENTIFIER_HOST}
   catalogBackendUri: ${CATALOG_BACKEND_BASE_URI}
   organizationCatalogUri: ${ORGANIZATION_CATALOG_BASE_URI}
   harvestAdminUri: ${ADMIN_API_BASE_URI}
   cors.originPatterns: "${CORS_ORIGIN_PATTERNS}"
+  search:
+    indexPrefix: catalog-backend
+
+---
+spring:
+  config.activate.on-profile: "!dev & !test"
+  ssl:
+    bundle:
+      jks:
+        elastic:
+          truststore:
+            location: file:${ELASTIC_KEYSTORE_PATH}
+            password: ${ELASTIC_KEYSTORE_PASSWORD}
+            type: JKS
+  elasticsearch:
+    restclient:
+      ssl:
+        bundle: elastic
 
 ---
 spring:
@@ -68,6 +93,10 @@ spring:
         jwt:
           issuer-uri: https://auth.staging.fellesdatakatalog.digdir.no/realms/fdk
           jwk-set-uri: https://auth.staging.fellesdatakatalog.digdir.no/realms/fdk/protocol/openid-connect/certs
+  elasticsearch:
+    uris: http://localhost:9200
+    username: elastic
+    password: elasticpwd
 logging:
   level.no: DEBUG
 application:
@@ -90,9 +119,13 @@ spring:
         jwt:
           issuer-uri: http://localhost:5050/auth/realms/fdk
           jwk-set-uri: http://localhost:5050/auth/realms/fdk/protocol/openid-connect/certs
+  elasticsearch:
+    uris: http://localhost:9200
 application:
   resourceIdentifierHost: http://localhost:5050
   catalogBackendUri: http://localhost:5050
   organizationCatalogUri: http://localhost:5050
   harvestAdminUri: http://localhost:5050
   cors.originPatterns: "*"
+  search:
+    worker.enabled: false
