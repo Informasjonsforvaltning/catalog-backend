@@ -63,7 +63,7 @@ class SearchRebuildTest(
     }
 
     @Test
-    fun `startup leaves every type's alias on one index of its current mapping`() {
+    fun `every type's alias is on one index of its current mapping`() {
         registry.resourceTypes.forEach { assertTrue(manager.isCurrent(it), "$it is not current") }
     }
 
@@ -85,16 +85,29 @@ class SearchRebuildTest(
     }
 
     @Test
-    fun `startup rebuilds a type whose alias points at an index of another mapping`() {
+    fun `an index of another mapping is left in place until a reindex`() {
         val stale = SearchIndexLayout.physicalName(alias, "000000000000", 1)
         client.indices().create { it.index(stale) }
         pointAliasAt(stale)
-        assertFalse(manager.isCurrent(FAKE_RESOURCE))
+        try {
+            assertTrue(initializer.ensureIndices())
 
-        initializer.initialize()
+            assertEquals(setOf(stale), manager.aliasTargets(FAKE_RESOURCE))
+        } finally {
+            assertTrue(manager.rebuild(FAKE_RESOURCE))
+        }
+        assertFalse(exists(stale))
+    }
+
+    @Test
+    fun `a type without an index gets one`() {
+        manager.aliasTargets(FAKE_RESOURCE).forEach { index -> client.indices().delete { it.index(index) } }
+        val resource = register("Created")
+
+        assertTrue(initializer.ensureIndices())
 
         assertTrue(manager.isCurrent(FAKE_RESOURCE))
-        assertFalse(exists(stale))
+        assertEquals("Created", indexedTitle(resource.id))
     }
 
     @Test

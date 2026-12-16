@@ -129,3 +129,4 @@ application:
   cors.originPatterns: "*"
   search:
     worker.enabled: false
+    initializer.enabled: false

@@ -57,6 +57,12 @@ class SearchIndexManager(
     /** Builds a new index of every resource of the type and moves the alias to it. */
     fun rebuild(resourceType: ResourceType): Boolean = withLock(resourceType) { rebuildLocked(resourceType) } ?: false
 
+    /** Builds the type's index unless it has one, false while another instance holds the lock. */
+    fun createIfMissing(resourceType: ResourceType): Boolean = withLock(resourceType) {
+        if (aliasTargets(resourceType).isEmpty()) rebuildLocked(resourceType)
+        true
+    } ?: false
+
     /** A bulk operation indexing the resource with its current version into [index]. */
     fun indexOperation(
         index: String,
