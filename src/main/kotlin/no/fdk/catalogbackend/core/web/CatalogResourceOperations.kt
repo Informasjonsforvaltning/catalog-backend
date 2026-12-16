@@ -9,6 +9,7 @@ import no.fdk.catalogbackend.core.model.ResourceVersionInfo
 import no.fdk.catalogbackend.core.model.SearchPage
 import no.fdk.catalogbackend.core.model.SearchRequest
 import no.fdk.catalogbackend.core.model.SemVer
+import no.fdk.catalogbackend.core.model.Suggestion
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.publication.PublicationService
@@ -55,6 +56,9 @@ class CatalogResourceOperations(
             ),
         )
     }
+
+    fun suggest(resourceType: ResourceType, catalogId: String, query: String, published: Boolean?): List<Suggestion> =
+        searchService.suggest(resourceType, catalogId, query, published)
 
     /** Every version of a resource, highest version first, without content. */
     fun listVersions(resourceType: ResourceType, catalogId: String, id: String): List<ResourceVersionInfo> {

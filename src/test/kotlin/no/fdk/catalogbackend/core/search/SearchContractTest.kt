@@ -234,4 +234,51 @@ class SearchContractTest(
             manager.rebuild(FAKE_RESOURCE)
         }
     }
+
+    private fun suggest(query: String, published: Boolean? = null, access: Access = Access.ORG_READ): ResultActionsDsl =
+        mockMvc.get("/catalogs/$CATALOG_ID/fake-resources/suggestions") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${JwtToken(access)}")
+            param("q", query)
+            published?.let { param("published", it.toString()) }
+        }
+
+    private fun suggestions(query: String, published: Boolean? = null): List<Map<String, Any?>> =
+        jacksonObjectMapper().readValue(suggest(query, published).andExpect { status { isOk() } }.andReturn().response.contentAsString)
+
+    @Test
+    fun `suggestions find labels by what was typed so far`() {
+        val id = register("$word forslag")
+        register("$word forslag", catalogId = OTHER_CATALOG_ID)
+        indexNow()
+
+        assertEquals(
+            listOf(
+                mapOf(
+                    "id" to id,
+                    "published" to false,
+                    "label" to mapOf("nb" to "$word forslag", "nn" to null, "en" to null, "no" to null),
+                ),
+            ),
+            suggestions(word.take(6)),
+        )
+        assertEquals(listOf(id), suggestions("$word fors").map { it["id"] })
+        assertTrue(suggestions("$word annet").isEmpty())
+    }
+
+    @Test
+    fun `suggestions filter on published`() {
+        val published = register("$word publisert")
+        val draft = register("$word utkast")
+        publicationService.publish(FAKE_RESOURCE, CATALOG_ID, published)
+        indexNow()
+
+        assertEquals(listOf(published), suggestions(word, published = true).map { it["id"] })
+        assertEquals(listOf(draft), suggestions(word, published = false).map { it["id"] })
+    }
+
+    @Test
+    fun `suggestions need read access, and a blank query suggests nothing`() {
+        suggest(word, access = Access.WRONG_ORG_WRITE).andExpect { status { isForbidden() } }
+        assertTrue(suggestions("  ").isEmpty())
+    }
 }

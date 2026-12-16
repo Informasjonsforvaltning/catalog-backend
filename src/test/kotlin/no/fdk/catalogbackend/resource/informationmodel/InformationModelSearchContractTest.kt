@@ -133,4 +133,19 @@ class InformationModelSearchContractTest(
             jsonPath("$.paths['/catalogs/{catalogId}/information-models/search'].post") { exists() }
         }
     }
+
+    @Test
+    fun `models are suggested by the start of their title`() {
+        val id = register("$word datamodell")
+        indexNow()
+
+        mockMvc.get("/catalogs/$CATALOG_ID/information-models/suggestions") {
+            header(HttpHeaders.AUTHORIZATION, "Bearer ${JwtToken(Access.ORG_READ)}")
+            param("q", "$word data")
+        }.andExpect {
+            status { isOk() }
+            jsonPath("$[*].id") { value(contains(id)) }
+            jsonPath("$[0].label.nb") { value("$word datamodell") }
+        }
+    }
 }

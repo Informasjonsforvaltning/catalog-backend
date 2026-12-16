@@ -142,4 +142,22 @@ class SearchQueryFactoryTest {
         assertFailsWith<BadRequestException> { json(SearchRequest(page = 100, size = 100)) }
         json(SearchRequest(page = 99, size = 100))
     }
+
+    @Test
+    fun `suggestions match the start of the label in every language, within the catalog`() {
+        val request = factory.suggestRequest("alias", "910244132", "Pers", published = true)
+        val json: Map<String, Any?> = jacksonObjectMapper().readValue(JsonpUtils.toJsonString(request, Jackson3JsonpMapper()))
+
+        assertEquals(
+            listOf(catalogFilter, mapOf("term" to mapOf("published" to mapOf("value" to true)))),
+            bool(json)["filter"],
+        )
+        val match = (bool(json)["must"] as List<Map<String, Map<String, Any?>>>).single().getValue("multi_match")
+        assertEquals("bool_prefix", match["type"])
+        assertEquals("Pers", match["query"])
+        assertEquals(listOf("label.nb", "label.nb._2gram", "label.nb._3gram"), (match["fields"] as List<String>).take(3))
+        assertEquals(12, (match["fields"] as List<String>).size)
+        assertEquals(mapOf("includes" to listOf("id", "published", "label")), json["_source"])
+        assertEquals(10, json["size"])
+    }
 }

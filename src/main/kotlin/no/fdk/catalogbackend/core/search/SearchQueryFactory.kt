@@ -50,6 +50,28 @@ class SearchQueryFactory {
         }
     }
 
+    fun suggestRequest(index: String, catalogId: String, query: String, published: Boolean?): SearchRequest = SearchRequest.of { request ->
+        request.index(index)
+            .size(SUGGESTIONS)
+            .source { source -> source.filter { it.includes("id", "published", "label") } }
+            .query { root ->
+                root.bool { bool ->
+                    bool.filter(
+                        listOfNotNull(
+                            term("catalogId", FieldValue.of(catalogId)),
+                            published?.let {
+                                term("published", FieldValue.of(it))
+                            },
+                        ),
+                    )
+                    bool.must { must ->
+                        must.multiMatch { it.query(query).type(TextQueryType.BoolPrefix).operator(Operator.And).fields(SUGGEST_FIELDS) }
+                    }
+                }
+            }
+            .sort(listOf(SortOptions.of { sort -> sort.score { it.order(SortOrder.Desc) } }, fieldSort("id", SortDirection.ASC)))
+    }
+
     private fun validatePaging(page: Int, size: Int) {
         when {
             page < 0 -> throw BadRequestException("page must be 0 or more")
@@ -123,5 +145,10 @@ class SearchQueryFactory {
     companion object {
         const val MAX_SIZE = 100
         const val MAX_WINDOW = 10_000
+        const val SUGGESTIONS = 10
+
+        private val SUGGEST_FIELDS = SearchMappings.LANGUAGE_ANALYZERS.keys.flatMap { language ->
+            listOf("label.$language", "label.$language._2gram", "label.$language._3gram")
+        }
     }
 }

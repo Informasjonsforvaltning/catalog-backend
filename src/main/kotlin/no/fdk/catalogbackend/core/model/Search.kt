@@ -48,3 +48,6 @@ data class PageMeta(
     val totalElements: Long,
     val totalPages: Long,
 )
+
+@Schema(description = "A resource whose label starts with what was typed")
+data class Suggestion(val id: String, val published: Boolean, val label: LocalizedStrings?)
