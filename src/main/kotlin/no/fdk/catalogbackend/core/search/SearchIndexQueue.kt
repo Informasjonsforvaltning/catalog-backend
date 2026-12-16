@@ -18,10 +18,10 @@ class SearchIndexQueue(private val jdbcClient: JdbcClient) {
     fun enqueue(resourceType: ResourceType, catalogId: String, resourceId: String) {
         jdbcClient.sql(
             """
-            INSERT INTO search_index_outbox (resource_type, resource_id, catalog_id, enqueued_at, next_attempt_at)
-            VALUES (:type, :id, :catalogId, clock_timestamp(), clock_timestamp())
+            INSERT INTO search_index_outbox (resource_type, resource_id, catalog_id, enqueued_at, first_enqueued_at, next_attempt_at)
+            VALUES (:type, :id, :catalogId, clock_timestamp(), clock_timestamp(), clock_timestamp())
             ON CONFLICT (resource_type, resource_id)
-            DO UPDATE SET enqueued_at = clock_timestamp(), next_attempt_at = clock_timestamp(), attempts = 0, last_error = NULL
+            DO UPDATE SET enqueued_at = clock_timestamp(), next_attempt_at = clock_timestamp()
             """.trimIndent(),
         )
             .param("type", resourceType.key)
@@ -101,12 +101,13 @@ class SearchIndexQueue(private val jdbcClient: JdbcClient) {
         .single()
 
     /** Age of the oldest pending change. */
-    fun oldestAge(): Duration = jdbcClient.sql("SELECT min(enqueued_at) FROM search_index_outbox")
-        .query { rs, _ -> rs.getObject(1, OffsetDateTime::class.java) }
-        .list()
-        .firstOrNull()
-        ?.let { Duration.between(it, OffsetDateTime.now()).coerceAtLeast(Duration.ZERO) }
-        ?: Duration.ZERO
+    fun oldestAge(): Duration = jdbcClient
+        .sql(
+            "SELECT coalesce((extract(epoch FROM clock_timestamp() - min(first_enqueued_at)) * 1000)::bigint, 0) FROM search_index_outbox",
+        )
+        .query(Long::class.java)
+        .single()
+        .let { Duration.ofMillis(it).coerceAtLeast(Duration.ZERO) }
 
     private companion object {
         const val MAX_ERROR_LENGTH = 2000

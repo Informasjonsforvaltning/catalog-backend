@@ -174,7 +174,32 @@ class SearchIndexQueueTest(
         assertEquals(before + 1, queue.failing(2))
 
         service.update(FAKE_RESOURCE, catalogId, id, mapOf("title" to "Changed"))
-        assertEquals(before, queue.failing(2))
+        assertEquals(before + 1, queue.failing(2))
+    }
+
+    @Test
+    fun `a row queued again keeps its failures and is due at once`() {
+        val id = service.register(FAKE_RESOURCE, catalogId, emptyMap()).resource.id
+        queue.fail(row(id), "boom", Duration.ofMinutes(5))
+
+        service.update(FAKE_RESOURCE, catalogId, id, mapOf("title" to "Changed"))
+
+        val requeued = pending().single()
+        assertEquals(1, requeued.attempts)
+        assertEquals("boom", requeued.lastError)
+        assertTrue(queue.claim(10_000, Duration.ofMinutes(1)).any { it.resourceId == id })
+    }
+
+    @Test
+    fun `the oldest age counts from a row's first change, however often it is queued again`() {
+        val id = service.register(FAKE_RESOURCE, catalogId, emptyMap()).resource.id
+        jdbcClient.sql("UPDATE search_index_outbox SET first_enqueued_at = clock_timestamp() - interval '1 hour' WHERE resource_id = :id")
+            .param("id", id)
+            .update()
+
+        service.update(FAKE_RESOURCE, catalogId, id, mapOf("title" to "Changed"))
+
+        assertTrue(queue.oldestAge() >= Duration.ofHours(1))
     }
 
     @Test

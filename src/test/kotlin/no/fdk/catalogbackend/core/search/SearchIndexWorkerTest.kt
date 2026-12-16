@@ -178,8 +178,8 @@ class SearchIndexWorkerTest(
         val id = UUID.randomUUID().toString()
         jdbcClient.sql(
             """
-            INSERT INTO search_index_outbox (resource_type, resource_id, catalog_id, enqueued_at, next_attempt_at)
-            VALUES ('GONE', :id, :catalogId, clock_timestamp(), clock_timestamp())
+            INSERT INTO search_index_outbox (resource_type, resource_id, catalog_id, enqueued_at, first_enqueued_at, next_attempt_at)
+            VALUES ('GONE', :id, :catalogId, clock_timestamp(), clock_timestamp(), clock_timestamp())
             """.trimIndent(),
         ).param("id", id).param("catalogId", catalogId).update()
 
