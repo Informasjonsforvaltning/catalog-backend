@@ -36,6 +36,7 @@ class SearchIndexWorker(
             return
         }
         runCatching {
+            val documentVersion = queue.nextVersion()
             val ids = rows.map { it.resourceId }
             val resources = registry.store(resourceType).findAllById(ids).associateBy { it.id }
             val versions = registry.versionStore(resourceType).findCurrentVersions(resources.keys)
@@ -47,9 +48,9 @@ class SearchIndexWorker(
                 val version = versions[id]
                 targets.map { target ->
                     if (resource != null && version != null) {
-                        manager.indexOperation(target, resourceType, resource, version)
+                        manager.indexOperation(target, resourceType, resource, version, documentVersion)
                     } else {
-                        manager.deleteOperation(target, id)
+                        manager.deleteOperation(target, id, documentVersion)
                     }
                 }
             }

@@ -6,8 +6,6 @@ import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
 import org.springframework.stereotype.Component
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 /** Builds the search document of a resource and its current version, shaped as [SearchIndexLayout.mappings]. */
 @Component
@@ -34,9 +32,6 @@ class SearchDocumentFactory(private val registry: ResourceRegistry) {
             "content" to definition.content(version.data),
         ).filterValues { it != null }
     }
-
-    fun documentVersion(resource: CatalogResourceEntity): Long =
-        ChronoUnit.MICROS.between(Instant.EPOCH, resource.lastModified ?: resource.created)
 
     private fun sortLabel(label: LocalizedStrings?): String? =
         label?.let { listOf(it.nb, it.nn, it.no, it.en) }?.firstOrNull { !it.isNullOrBlank() }

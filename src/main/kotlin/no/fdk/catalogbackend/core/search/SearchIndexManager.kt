@@ -16,8 +16,6 @@ import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.io.StringReader
 import java.sql.Connection
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -31,6 +29,7 @@ class SearchIndexManager(
     private val client: ElasticsearchClient,
     private val registry: ResourceRegistry,
     private val documentFactory: SearchDocumentFactory,
+    private val queue: SearchIndexQueue,
     private val properties: SearchProperties,
     private val jdbcTemplate: JdbcTemplate,
     private val objectMapper: ObjectMapper,
@@ -62,27 +61,31 @@ class SearchIndexManager(
         true
     } ?: false
 
-    /** A bulk operation indexing the resource with its current version into [index]. */
+    /**
+     * A bulk operation indexing the resource with its current version into [index].
+     * [documentVersion] comes from [SearchIndexQueue.nextVersion], taken before the state was read.
+     */
     fun indexOperation(
         index: String,
         resourceType: ResourceType,
         resource: CatalogResourceEntity,
         version: ResourceVersionEntity,
+        documentVersion: Long,
     ): BulkOperation = BulkOperation.of { operation ->
         operation.index { indexing ->
             indexing.index(index)
                 .id(resource.id)
-                .version(documentFactory.documentVersion(resource))
+                .version(documentVersion)
                 .versionType(VersionType.External)
                 .document(documentFactory.document(resourceType, resource, version))
         }
     }
 
-    fun deleteOperation(index: String, resourceId: String): BulkOperation = BulkOperation.of { operation ->
+    fun deleteOperation(index: String, resourceId: String, documentVersion: Long): BulkOperation = BulkOperation.of { operation ->
         operation.delete { deletion ->
             deletion.index(index)
                 .id(resourceId)
-                .version(ChronoUnit.MICROS.between(Instant.EPOCH, Instant.now()))
+                .version(documentVersion)
                 .versionType(VersionType.External)
         }
     }
@@ -145,11 +148,12 @@ class SearchIndexManager(
         var lastId: String? = null
         var total = 0
         do {
+            val documentVersion = queue.nextVersion()
             val resources = store.findPageAfter(lastId, PAGE_SIZE)
             lastId = resources.lastOrNull()?.id
             val versions = versionStore.findCurrentVersions(resources.map { it.id })
             val operations = resources.mapNotNull { resource ->
-                versions[resource.id]?.let { indexOperation(index, resourceType, resource, it) }
+                versions[resource.id]?.let { indexOperation(index, resourceType, resource, it, documentVersion) }
             }
             val failures = bulk(operations)
             check(failures.isEmpty()) { "Indexing failed for ${failures.size} resource(s), first: ${failures.values.first()}" }

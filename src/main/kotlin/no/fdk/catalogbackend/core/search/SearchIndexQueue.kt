@@ -88,6 +88,9 @@ class SearchIndexQueue(private val jdbcClient: JdbcClient) {
             .update()
     }
 
+    /** The external version of the next document writes, higher than any taken before. */
+    fun nextVersion(): Long = jdbcClient.sql("SELECT nextval('search_index_version_seq')").query(Long::class.java).single()
+
     /** Rows waiting, due or not. */
     fun size(): Long = jdbcClient.sql("SELECT count(*) FROM search_index_outbox").query(Long::class.java).single()
 

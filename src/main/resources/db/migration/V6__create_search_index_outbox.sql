@@ -10,3 +10,6 @@ CREATE TABLE search_index_outbox (
     PRIMARY KEY (resource_type, resource_id)
 );
 CREATE INDEX idx_search_index_outbox_next_attempt ON search_index_outbox (next_attempt_at);
+
+-- External versions of search documents.
+CREATE SEQUENCE search_index_version_seq;

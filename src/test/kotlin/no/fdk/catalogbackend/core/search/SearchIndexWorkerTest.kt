@@ -57,6 +57,10 @@ class SearchIndexWorkerTest(
         return (source["content"] as Map<String, Any?>)["exactTitle"]
     }
 
+    private fun setLastModified(id: String, expression: String) {
+        jdbcClient.sql("UPDATE fake_resources SET last_modified = $expression WHERE id = :id").param("id", id).update()
+    }
+
     private data class Pending(val attempts: Int, val lastError: String?)
 
     private fun pending(id: String): Pending? = jdbcClient
@@ -98,6 +102,31 @@ class SearchIndexWorkerTest(
 
         assertNull(indexedTitle(id))
         assertNull(pending(id))
+    }
+
+    @Test
+    fun `a change from an instance whose clock lags still replaces the document`() {
+        val id = register("Before")
+        worker.drain()
+
+        service.update(FAKE_RESOURCE, catalogId, id, mapOf("title" to "After"))
+        setLastModified(id, "now() - interval '1 hour'")
+        worker.drain()
+
+        assertEquals("After", indexedTitle(id))
+    }
+
+    @Test
+    fun `a delete removes a document last written by an instance whose clock runs ahead`() {
+        val id = register("Ahead")
+        setLastModified(id, "now() + interval '1 hour'")
+        worker.drain()
+        assertEquals("Ahead", indexedTitle(id))
+
+        service.delete(FAKE_RESOURCE, catalogId, id)
+        worker.drain()
+
+        assertNull(indexedTitle(id))
     }
 
     @Test

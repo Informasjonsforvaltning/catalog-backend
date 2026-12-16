@@ -158,14 +158,7 @@ class SearchRebuildTest(
         val resource = register("Current")
         assertTrue(manager.rebuild(FAKE_RESOURCE))
         val version = registry.versionStore(FAKE_RESOURCE).findCurrentVersion(resource.id)!!.apply { data = mapOf("title" to "Stale") }
-        val older = FakeResourceEntity().apply {
-            id = resource.id
-            catalogId = resource.catalogId
-            created = resource.created
-            lastModified = resource.lastModified!!.minusSeconds(60)
-        }
-
-        manager.bulk(listOf(manager.indexOperation(alias, FAKE_RESOURCE, older, version)))
+        manager.bulk(listOf(manager.indexOperation(alias, FAKE_RESOURCE, resource, version, documentVersion = 0)))
 
         assertEquals("Current", indexedTitle(resource.id))
     }

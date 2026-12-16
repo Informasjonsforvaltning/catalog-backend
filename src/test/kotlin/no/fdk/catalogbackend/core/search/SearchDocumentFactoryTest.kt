@@ -74,11 +74,4 @@ class SearchDocumentFactoryTest {
         assertEquals(setOf("id", "catalogId", "published", "created", "version", "content"), document.keys)
         assertEquals(emptyMap<String, Any?>(), document["content"])
     }
-
-    @Test
-    fun `the document version is the last change in microseconds, or the creation before any change`() {
-        assertEquals(modifiedAt.epochSecond * 1_000_000 + 654_321, factory.documentVersion(resource))
-        val neverModified = FakeResourceEntity().apply { created = createdAt }
-        assertEquals(createdAt.epochSecond * 1_000_000 + 123_456, factory.documentVersion(neverModified))
-    }
 }
