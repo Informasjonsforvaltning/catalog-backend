@@ -1,7 +1,6 @@
 package no.fdk.catalogbackend.core.spi
 
 import no.fdk.catalogbackend.core.model.ResourceType
-import no.fdk.catalogbackend.core.search.SearchMappings
 import org.springframework.stereotype.Component
 
 /**
@@ -53,14 +52,6 @@ class ResourceRegistry(
         require(incomplete.isEmpty()) {
             val detail = incomplete.entries.joinToString("; ") { (type, missing) -> "$type is missing ${missing.joinToString(", ")}" }
             "Incomplete resource type registration: $detail"
-        }
-
-        val invalid = searchDefinitionsByType.mapValues { (_, definition) ->
-            SearchMappings.problems(definition)
-        }.filterValues { it.isNotEmpty() }
-        require(invalid.isEmpty()) {
-            val detail = invalid.entries.joinToString("; ") { (type, problems) -> "$type: ${problems.joinToString(", ")}" }
-            "Invalid search definition: $detail"
         }
     }
 

@@ -56,7 +56,7 @@ Core owns CRUD/patch/publish/RDF *pipelines*. Features own meaning: domain field
 
 `ResourceType` is a value class (`ResourceType("INFORMATION_MODEL")`), declared as a constant in the feature package — **not** an enum in core. Adding a type requires **zero core edits**.
 
-Startup: `ResourceRegistry` fails fast if a type is missing store / version store / metadata / mapper / RDF writer / search definition, if a search definition names unmapped or wrongly typed paths, or if two types claim the same `pathSegment`.
+Startup: `ResourceRegistry` fails fast if a type is missing store / version store / metadata / mapper / RDF writer / search definition, or if two types claim the same `pathSegment`; `SearchDefinitionValidator` fails it if a search definition names unmapped or wrongly typed paths.
 
 ## Canonical tables: identity + versions
 

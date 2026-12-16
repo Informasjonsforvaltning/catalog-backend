@@ -111,15 +111,6 @@ class ResourceRegistryTest {
     }
 
     @Test
-    fun `an invalid search definition fails startup and names its problems`() {
-        val exception = assertFailsWith<IllegalArgumentException> {
-            registry(searchDefinitions = listOf(searchDefinition(typeA, textFields = listOf(SearchTextField("status")))))
-        }
-
-        assertEquals("Invalid search definition: A: text field status is not a localizedText() mapping", exception.message)
-    }
-
-    @Test
     fun `a type contributing only a mapper fails startup`() {
         val exception = assertFailsWith<IllegalArgumentException> {
             ResourceRegistry(emptyList(), emptyList(), emptyList(), listOf(mapper(typeA)), emptyList(), emptyList())
