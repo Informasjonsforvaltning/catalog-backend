@@ -66,7 +66,18 @@ class SearchIndexWorker(
         )
     }
 
-    private fun fail(row: OutboxRow, error: String) = queue.fail(row, error, backoff(row.attempts))
+    private fun fail(row: OutboxRow, error: String) {
+        if (row.attempts + 1 == properties.worker.failingAfter) {
+            logger.error(
+                "The search document of {} {} has failed {} times, last: {}",
+                row.resourceType,
+                row.resourceId,
+                row.attempts + 1,
+                error,
+            )
+        }
+        queue.fail(row, error, backoff(row.attempts))
+    }
 
     private companion object {
         val logger = LoggerFactory.getLogger(SearchIndexWorker::class.java)

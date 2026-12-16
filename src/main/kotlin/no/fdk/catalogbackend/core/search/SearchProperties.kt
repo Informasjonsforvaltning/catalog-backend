@@ -15,8 +15,14 @@ data class SearchProperties(
      * @param enabled off in tests, which drain the outbox themselves
      * @param batchSize outbox rows claimed per run
      * @param delay pause between runs
+     * @param failingAfter failed attempts after which a row counts as failing
      */
-    data class Worker(val enabled: Boolean = true, val batchSize: Int = 100, val delay: Duration = Duration.ofSeconds(1))
+    data class Worker(
+        val enabled: Boolean = true,
+        val batchSize: Int = 100,
+        val delay: Duration = Duration.ofSeconds(1),
+        val failingAfter: Int = 5,
+    )
 
     /**
      * Creates missing indices, retrying until every type has one.

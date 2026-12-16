@@ -94,6 +94,12 @@ class SearchIndexQueue(private val jdbcClient: JdbcClient) {
     /** Rows waiting, due or not. */
     fun size(): Long = jdbcClient.sql("SELECT count(*) FROM search_index_outbox").query(Long::class.java).single()
 
+    /** Rows that have failed at least [threshold] times in a row. */
+    fun failing(threshold: Int): Long = jdbcClient.sql("SELECT count(*) FROM search_index_outbox WHERE attempts >= :threshold")
+        .param("threshold", threshold)
+        .query(Long::class.java)
+        .single()
+
     /** Age of the oldest pending change. */
     fun oldestAge(): Duration = jdbcClient.sql("SELECT min(enqueued_at) FROM search_index_outbox")
         .query { rs, _ -> rs.getObject(1, OffsetDateTime::class.java) }

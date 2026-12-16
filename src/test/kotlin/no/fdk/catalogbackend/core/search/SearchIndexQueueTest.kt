@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.core.search
 
+import io.micrometer.core.instrument.MeterRegistry
 import no.fdk.catalogbackend.core.publication.PublicationService
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
@@ -32,6 +33,7 @@ class SearchIndexQueueTest(
     @param:Autowired val queue: SearchIndexQueue,
     @param:Autowired val jdbcClient: JdbcClient,
     @param:Autowired val transactionTemplate: TransactionTemplate,
+    @param:Autowired val meterRegistry: MeterRegistry,
 ) {
     private val catalogId = "q-${UUID.randomUUID().toString().take(8)}"
 
@@ -158,5 +160,25 @@ class SearchIndexQueueTest(
         val stale = row(id).copy(enqueuedAt = row(id).enqueuedAt.minusSeconds(1))
         queue.fail(stale, "ignored", Duration.ofSeconds(30))
         assertNotEquals("ignored", pending().single().lastError)
+    }
+
+    @Test
+    fun `a row counts as failing once it has failed the threshold number of times`() {
+        val id = service.register(FAKE_RESOURCE, catalogId, emptyMap()).resource.id
+        val before = queue.failing(2)
+
+        queue.fail(row(id), "boom", Duration.ZERO)
+        assertEquals(before, queue.failing(2))
+
+        queue.fail(row(id), "boom", Duration.ZERO)
+        assertEquals(before + 1, queue.failing(2))
+
+        service.update(FAKE_RESOURCE, catalogId, id, mapOf("title" to "Changed"))
+        assertEquals(before, queue.failing(2))
+    }
+
+    @Test
+    fun `failing rows are a gauge`() {
+        assertEquals(queue.failing(5).toDouble(), meterRegistry.get("search.outbox.failing").gauge().value())
     }
 }
