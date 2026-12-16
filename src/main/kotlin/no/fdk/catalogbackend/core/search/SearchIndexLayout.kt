@@ -28,8 +28,11 @@ object SearchIndexLayout {
      */
     fun writeAlias(physicalName: String): String = "$physicalName-write"
 
+    const val GC_DELETES = "10m"
+
     val settings: Map<String, Any> = mapOf(
         "number_of_shards" to 1,
+        "gc_deletes" to GC_DELETES,
         "analysis" to mapOf(
             "normalizer" to mapOf(SORT_LABEL_NORMALIZER to mapOf("type" to "custom", "filter" to listOf("lowercase"))),
         ),

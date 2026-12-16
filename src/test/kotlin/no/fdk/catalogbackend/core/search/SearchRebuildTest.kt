@@ -89,6 +89,16 @@ class SearchRebuildTest(
     }
 
     @Test
+    fun `a new index keeps delete tombstones longer than any late write`() {
+        assertTrue(manager.rebuild(FAKE_RESOURCE))
+        val index = manager.aliasTargets(FAKE_RESOURCE).single()
+
+        val settings = client.indices().getSettings { it.index(index) }.get(index)?.settings()?.index()
+
+        assertEquals(SearchIndexLayout.GC_DELETES, settings?.gcDeletes()?.time())
+    }
+
+    @Test
     fun `an index of another mapping is left in place until a reindex`() {
         val stale = SearchIndexLayout.physicalName(alias, "000000000000", 1)
         client.indices().create { it.index(stale) }
