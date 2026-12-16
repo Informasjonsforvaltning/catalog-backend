@@ -14,10 +14,10 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
-import org.springframework.jdbc.core.ConnectionCallback
-import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.test.context.ActiveProfiles
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -32,7 +32,8 @@ class SearchRebuildTest(
     @param:Autowired val registry: ResourceRegistry,
     @param:Autowired val service: CatalogResourceService,
     @param:Autowired val client: ElasticsearchClient,
-    @param:Autowired val jdbcTemplate: JdbcTemplate,
+    @param:Autowired val leases: SearchRebuildLease,
+    @param:Autowired val jdbcClient: JdbcClient,
 ) {
     private val catalogId = "search-rebuild"
     private val alias get() = manager.alias(FAKE_RESOURCE)
@@ -44,6 +45,9 @@ class SearchRebuildTest(
 
     private fun register(title: String): CatalogResourceEntity =
         service.register(FAKE_RESOURCE, catalogId, mapOf("title" to title)).resource
+
+    private fun physicalIndices(): Set<String> = client.indices().get { it.index(SearchIndexLayout.physicalPattern(alias)) }
+        .indices().keys.filter { SearchIndexLayout.isPhysicalOf(it, alias) }.toSet()
 
     private fun exists(index: String) = client.indices().exists { it.index(index) }.value()
 
@@ -135,22 +139,35 @@ class SearchRebuildTest(
     }
 
     @Test
-    fun `a rebuild is skipped while another instance holds the type's lock`() {
+    fun `a rebuild is skipped while another instance holds the type's lease`() {
         val before = manager.aliasTargets(FAKE_RESOURCE)
-
-        jdbcTemplate.execute(
-            ConnectionCallback { connection ->
-                val (namespace, key) = manager.lockKey(FAKE_RESOURCE)
-                connection.createStatement().use { it.execute("SELECT pg_advisory_lock($namespace, $key)") }
-                try {
-                    assertFalse(manager.rebuild(FAKE_RESOURCE))
-                } finally {
-                    connection.createStatement().use { it.execute("SELECT pg_advisory_unlock($namespace, $key)") }
-                }
-            },
-        )
+        val lease = leases.tryAcquire(FAKE_RESOURCE)!!
+        try {
+            assertFalse(manager.rebuild(FAKE_RESOURCE))
+        } finally {
+            leases.release(lease)
+        }
 
         assertEquals(before, manager.aliasTargets(FAKE_RESOURCE))
+    }
+
+    @Test
+    fun `a rebuild that loses its lease deletes its new index and leaves the alias alone`() {
+        register("Kept")
+        val before = manager.aliasTargets(FAKE_RESOURCE)
+        val physicalBefore = physicalIndices()
+        val lease = leases.tryAcquire(FAKE_RESOURCE)!!
+        jdbcClient.sql("UPDATE search_index_rebuild_lease SET owner = 'another-instance' WHERE resource_type = :type")
+            .param("type", FAKE_RESOURCE.key)
+            .update()
+        try {
+            assertFailsWith<IllegalStateException> { manager.rebuild(lease) }
+        } finally {
+            jdbcClient.sql("DELETE FROM search_index_rebuild_lease WHERE resource_type = :type").param("type", FAKE_RESOURCE.key).update()
+        }
+
+        assertEquals(before, manager.aliasTargets(FAKE_RESOURCE))
+        assertEquals(physicalBefore, physicalIndices())
     }
 
     @Test

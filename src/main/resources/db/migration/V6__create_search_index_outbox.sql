@@ -13,3 +13,9 @@ CREATE INDEX idx_search_index_outbox_next_attempt ON search_index_outbox (next_a
 
 -- External versions of search documents.
 CREATE SEQUENCE search_index_version_seq;
+
+CREATE TABLE search_index_rebuild_lease (
+    resource_type VARCHAR(100)             NOT NULL PRIMARY KEY,
+    owner         VARCHAR(36)              NOT NULL,
+    expires_at    TIMESTAMP WITH TIME ZONE NOT NULL
+);

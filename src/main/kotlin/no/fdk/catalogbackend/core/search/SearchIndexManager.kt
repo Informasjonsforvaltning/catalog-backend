@@ -10,12 +10,9 @@ import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
 import org.slf4j.LoggerFactory
-import org.springframework.jdbc.core.ConnectionCallback
-import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.io.StringReader
-import java.sql.Connection
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -31,7 +28,7 @@ class SearchIndexManager(
     private val documentFactory: SearchDocumentFactory,
     private val queue: SearchIndexQueue,
     private val properties: SearchProperties,
-    private val jdbcTemplate: JdbcTemplate,
+    private val leases: SearchRebuildLease,
     private val objectMapper: ObjectMapper,
 ) {
     fun alias(resourceType: ResourceType): String =
@@ -53,11 +50,13 @@ class SearchIndexManager(
         .sorted()
 
     /** Builds a new index of every resource of the type and moves the alias to it. */
-    fun rebuild(resourceType: ResourceType): Boolean = withLock(resourceType) { rebuildLocked(resourceType) } ?: false
+    fun rebuild(resourceType: ResourceType): Boolean = leases.withLease(resourceType) { rebuild(it) } ?: false
+
+    fun rebuild(lease: Lease): Boolean = rebuildLocked(lease)
 
     /** Builds the type's index unless it has one, false while another instance holds the lock. */
-    fun createIfMissing(resourceType: ResourceType): Boolean = withLock(resourceType) {
-        if (aliasTargets(resourceType).isEmpty()) rebuildLocked(resourceType)
+    fun createIfMissing(resourceType: ResourceType): Boolean = leases.withLease(resourceType) { lease ->
+        if (aliasTargets(resourceType).isEmpty()) rebuildLocked(lease)
         true
     } ?: false
 
@@ -107,9 +106,8 @@ class SearchIndexManager(
 
     private fun nextSuffix(): Long = lastSuffix.updateAndGet { maxOf(it + 1, System.currentTimeMillis()) }
 
-    fun lockKey(resourceType: ResourceType): Pair<Int, Int> = LOCK_NAMESPACE to resourceType.key.hashCode()
-
-    private fun rebuildLocked(resourceType: ResourceType): Boolean {
+    private fun rebuildLocked(lease: Lease): Boolean {
+        val resourceType = lease.resourceType
         val alias = alias(resourceType)
         val mappings = mappings(resourceType)
         val name = SearchIndexLayout.physicalName(
@@ -120,8 +118,9 @@ class SearchIndexManager(
 
         createIndex(name, mappings)
         try {
-            val count = load(resourceType, name)
+            val count = load(lease, name)
             client.indices().refresh { it.index(name) }
+            renew(lease)
             moveAlias(alias, name)
             logger.info("Search index {} now serves {} with {} resource(s)", name, alias, count)
         } catch (e: Exception) {
@@ -142,7 +141,8 @@ class SearchIndexManager(
     }
 
     /** Indexes every resource of the type into [index], a page at a time. */
-    private fun load(resourceType: ResourceType, index: String): Int {
+    private fun load(lease: Lease, index: String): Int {
+        val resourceType = lease.resourceType
         val store = registry.store(resourceType)
         val versionStore = registry.versionStore(resourceType)
         var lastId: String? = null
@@ -158,6 +158,7 @@ class SearchIndexManager(
             val failures = bulk(operations)
             check(failures.isEmpty()) { "Indexing failed for ${failures.size} resource(s), first: ${failures.values.first()}" }
             total += operations.size
+            renew(lease)
         } while (resources.size == PAGE_SIZE)
         return total
     }
@@ -202,32 +203,13 @@ class SearchIndexManager(
     private fun mappings(resourceType: ResourceType): Map<String, Any> =
         SearchIndexLayout.mappings(registry.searchDefinition(resourceType).contentMapping)
 
-    private fun <T> withLock(resourceType: ResourceType, block: () -> T): T? = jdbcTemplate.execute(
-        ConnectionCallback { connection ->
-            val key = lockKey(resourceType)
-            if (!connection.advisory("pg_try_advisory_lock", key)) {
-                logger.info("Another instance is rebuilding the search index of {}", resourceType)
-                return@ConnectionCallback null
-            }
-            try {
-                block()
-            } finally {
-                connection.advisory("pg_advisory_unlock", key)
-            }
-        },
-    )
-
-    private fun Connection.advisory(function: String, key: Pair<Int, Int>): Boolean =
-        prepareStatement("SELECT $function(?, ?)").use { statement ->
-            statement.setInt(1, key.first)
-            statement.setInt(2, key.second)
-            statement.executeQuery().use { it.next() && it.getBoolean(1) }
-        }
+    private fun renew(lease: Lease) {
+        check(leases.renew(lease)) { "Lost the rebuild lease of ${lease.resourceType}" }
+    }
 
     private companion object {
         val logger = LoggerFactory.getLogger(SearchIndexManager::class.java)
         const val PAGE_SIZE = 500
-        const val LOCK_NAMESPACE = 0x53524348
         const val VERSION_CONFLICT = 409
         const val INDEX_NOT_FOUND = "index_not_found_exception"
     }
