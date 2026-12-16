@@ -6,6 +6,7 @@ import no.fdk.catalogbackend.core.model.SearchRequest
 import no.fdk.catalogbackend.core.model.SearchSort
 import no.fdk.catalogbackend.core.model.SearchSortField
 import no.fdk.catalogbackend.core.model.SortDirection
+import no.fdk.catalogbackend.core.spi.ResourceSearchDefinition
 import no.fdk.catalogbackend.exception.BadRequestException
 import no.fdk.catalogbackend.testsupport.fake.FakeResourceSearchDefinition
 import org.junit.jupiter.api.Tag
@@ -132,6 +133,29 @@ class SearchQueryFactoryTest {
         assertFailsWith<BadRequestException> { json(SearchRequest(filters = mapOf("title" to emptyList<String>()))) }
         assertFailsWith<BadRequestException> { json(SearchRequest(filters = mapOf("title" to listOf(1)))) }
         assertFailsWith<BadRequestException> { json(SearchRequest(filters = mapOf("title" to mapOf("nb" to "A")))) }
+        val booleanOnKeyword = assertFailsWith<BadRequestException> { json(SearchRequest(filters = mapOf("title" to true))) }
+        assertEquals("Filter title takes a string or a list of strings", booleanOnKeyword.message)
+    }
+
+    @Test
+    fun `a boolean field of the type filters on true or false only`() {
+        val definition = object : ResourceSearchDefinition by definition {
+            override val contentMapping = definition.contentMapping + ("open" to SearchMappings.bool())
+            override val filters = mapOf("open" to "open")
+        }
+        fun json(filters: Map<String, Any?>) = jacksonObjectMapper().readValue<Map<String, Any?>>(
+            JsonpUtils.toJsonString(
+                factory.searchRequest("alias", "910244132", SearchRequest(filters = filters), definition),
+                Jackson3JsonpMapper(),
+            ),
+        )
+
+        assertEquals(
+            listOf(catalogFilter, mapOf("term" to mapOf("content.open" to mapOf("value" to true)))),
+            bool(json(mapOf("open" to true)))["filter"],
+        )
+        val stringOnBoolean = assertFailsWith<BadRequestException> { json(mapOf("open" to "true")) }
+        assertEquals("Filter open takes true or false", stringOnBoolean.message)
     }
 
     @Test

@@ -86,20 +86,28 @@ class SearchQueryFactory {
             ?: throw BadRequestException(
                 "Unknown filter $name, known: ${(SearchMappings.CORE_FILTERS.keys + definition.filters.keys).sorted().joinToString()}",
             )
-        if (name in SearchMappings.CORE_FILTERS && value !is Boolean) throw BadRequestException("Filter $name takes true or false")
-        when (value) {
-            is Boolean -> term(path, FieldValue.of(value))
-
-            is String -> term(path, FieldValue.of(value))
-
-            is List<*> -> {
-                val values = value.map { it as? String ?: throw BadRequestException("Filter $name takes strings") }
-                if (values.isEmpty()) throw BadRequestException("Filter $name needs at least one value")
-                Query.of { query -> query.terms { terms -> terms.field(path).terms { it.value(values.map(FieldValue::of)) } } }
-            }
-
-            else -> throw BadRequestException("Filter $name takes a value or a list of values")
+        if (filterType(name, definition) == "boolean") {
+            term(path, FieldValue.of(value as? Boolean ?: throw BadRequestException("Filter $name takes true or false")))
+        } else {
+            keywordFilter(name, path, value)
         }
+    }
+
+    private fun filterType(name: String, definition: ResourceSearchDefinition): String? = when (name) {
+        in SearchMappings.CORE_FILTERS -> "boolean"
+        else -> SearchMappings.fieldType(definition, definition.filters.getValue(name))
+    }
+
+    private fun keywordFilter(name: String, path: String, value: Any?): Query = when (value) {
+        is String -> term(path, FieldValue.of(value))
+
+        is List<*> -> {
+            val values = value.map { it as? String ?: throw BadRequestException("Filter $name takes strings") }
+            if (values.isEmpty()) throw BadRequestException("Filter $name needs at least one value")
+            Query.of { query -> query.terms { terms -> terms.field(path).terms { it.value(values.map(FieldValue::of)) } } }
+        }
+
+        else -> throw BadRequestException("Filter $name takes a string or a list of strings")
     }
 
     private fun textQuery(query: String, fields: List<SearchTextField>): Query = Query.of { root ->

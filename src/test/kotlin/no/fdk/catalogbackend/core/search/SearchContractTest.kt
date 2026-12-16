@@ -201,6 +201,10 @@ class SearchContractTest(
             jsonPath("$.detail") { value("Unknown filter status, known: published, title") }
         }
         search("""{"filters": {"published": "yes"}}""").andExpect { status { isBadRequest() } }
+        search("""{"filters": {"title": true}}""").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.detail") { value("Filter title takes a string or a list of strings") }
+        }
         search("""{"size": 101}""").andExpect { status { isBadRequest() } }
         search("""{"sort": {"field": "NOPE"}}""").andExpect { status { isBadRequest() } }
     }

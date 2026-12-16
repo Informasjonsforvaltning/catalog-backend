@@ -52,6 +52,9 @@ object SearchMappings {
         return textProblems + filterProblems
     }
 
+    fun fieldType(definition: ResourceSearchDefinition, path: String): String? =
+        resolve(definition.contentMapping, path)?.get("type") as String?
+
     private val FILTERABLE_TYPES = setOf("keyword", "boolean")
 
     @Suppress("UNCHECKED_CAST")
