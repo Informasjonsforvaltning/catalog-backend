@@ -34,5 +34,9 @@ class SearchDocumentFactory(private val registry: ResourceRegistry) {
     }
 
     private fun sortLabel(label: LocalizedStrings?): String? =
-        label?.let { listOf(it.nb, it.nn, it.no, it.en) }?.firstOrNull { !it.isNullOrBlank() }
+        label?.let { listOf(it.nb, it.nn, it.no, it.en) }?.firstOrNull { !it.isNullOrBlank() }?.take(SORT_LABEL_LENGTH)
+
+    private companion object {
+        const val SORT_LABEL_LENGTH = 256
+    }
 }

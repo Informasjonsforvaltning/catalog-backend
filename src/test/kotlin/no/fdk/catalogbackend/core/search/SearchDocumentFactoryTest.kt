@@ -61,6 +61,17 @@ class SearchDocumentFactoryTest {
     }
 
     @Test
+    fun `a long title is cut short in the sort label only`() {
+        val title = "a".repeat(40_000)
+        version.data = mapOf("title" to title)
+
+        val document = factory.document(FAKE_RESOURCE, resource, version)
+
+        assertEquals("a".repeat(256), document["sortLabel"])
+        assertEquals(mapOf("nb" to title), document["label"])
+    }
+
+    @Test
     fun `fields without a value are left out`() {
         val unpublished = FakeResourceEntity().apply {
             id = "resource-2"
