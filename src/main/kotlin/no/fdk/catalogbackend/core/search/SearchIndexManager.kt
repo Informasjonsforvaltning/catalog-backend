@@ -1,6 +1,7 @@
 package no.fdk.catalogbackend.core.search
 
 import co.elastic.clients.elasticsearch.ElasticsearchClient
+import co.elastic.clients.elasticsearch._types.ElasticsearchException
 import co.elastic.clients.elasticsearch._types.VersionType
 import co.elastic.clients.elasticsearch._types.mapping.TypeMapping
 import co.elastic.clients.elasticsearch.core.bulk.BulkOperation
@@ -46,7 +47,7 @@ class SearchIndexManager(
     }
 
     fun writeTargets(resourceType: ResourceType): List<String> = physicalIndices(alias(resourceType))
-        .mapNotNull { (index, state) -> SearchIndexLayout.writeAlias(index).takeIf { it in state.aliases() } }
+        .mapNotNull { (index, aliases) -> SearchIndexLayout.writeAlias(index).takeIf { it in aliases } }
         .sorted()
 
     /** Builds a new index of every resource of the type and moves the alias to it. */
@@ -193,16 +194,15 @@ class SearchIndexManager(
         }
     }
 
-    private fun physicalIndices(alias: String) = client.indices().get { it.index(SearchIndexLayout.physicalPattern(alias)) }.indices()
-        .filterKeys { SearchIndexLayout.isPhysicalOf(it, alias) }
+    private fun physicalIndices(alias: String): Map<String, Set<String>> =
+        client.indices().getAlias { it.index(SearchIndexLayout.physicalPattern(alias)) }.aliases()
+            .filterKeys { SearchIndexLayout.isPhysicalOf(it, alias) }
+            .mapValues { (_, index) -> index.aliases().keys }
 
-    private fun aliasTargets(alias: String): Set<String> = if (client.indices().existsAlias {
-            it.name(alias)
-        }.value()
-    ) {
+    private fun aliasTargets(alias: String): Set<String> = try {
         client.indices().getAlias { it.name(alias) }.aliases().keys
-    } else {
-        emptySet()
+    } catch (e: ElasticsearchException) {
+        if (e.status() == NOT_FOUND) emptySet() else throw e
     }
 
     private fun mappings(resourceType: ResourceType): Map<String, Any> =
@@ -216,6 +216,7 @@ class SearchIndexManager(
         val logger = LoggerFactory.getLogger(SearchIndexManager::class.java)
         const val PAGE_SIZE = 500
         const val VERSION_CONFLICT = 409
+        const val NOT_FOUND = 404
         const val INDEX_NOT_FOUND = "index_not_found_exception"
     }
 }
