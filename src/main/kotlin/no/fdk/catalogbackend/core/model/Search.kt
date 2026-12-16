@@ -8,7 +8,8 @@ data class SearchRequest(
     val query: String? = null,
     @field:Schema(
         description = "Filters by name. `published` (true or false) exists for every type; other names are the type's own, " +
-            "each taking a value or a list of values (any of them matches).",
+            "each taking a value or a list of values (any of them matches). Filters apply to the search index, which can lag a " +
+            "change by a moment, so a hit may briefly no longer match them.",
         example = """{"published": true}""",
     )
     val filters: Map<String, Any?> = emptyMap(),
@@ -31,7 +32,10 @@ enum class SearchSortField { RELEVANCE, TITLE, LAST_MODIFIED, CREATED }
 enum class SortDirection { ASC, DESC }
 
 open class SearchPage<T : Any>(
-    @field:Schema(description = "The hits of this page, best first")
+    @field:Schema(
+        description = "The hits of this page, best first, each as `GET /{id}` returns it now; a resource deleted since it " +
+            "was indexed is left out, so a page can hold fewer than `size` hits",
+    )
     val hits: List<T>,
     val page: PageMeta,
 ) {
@@ -44,10 +48,10 @@ data class PageMeta(
     @field:Schema(description = "Zero-based page number")
     val number: Int,
     val size: Int,
-    @field:Schema(description = "Hits across all pages, as counted by the search index.")
+    @field:Schema(description = "Hits across all pages, as counted by the search index, which can lag a change by a moment.")
     val totalElements: Long,
     val totalPages: Long,
 )
 
-@Schema(description = "A resource whose label starts with what was typed")
+@Schema(description = "A resource whose label starts with what was typed, as held by the search index, which can lag a change by a moment")
 data class Suggestion(val id: String, val published: Boolean, val label: LocalizedStrings?)

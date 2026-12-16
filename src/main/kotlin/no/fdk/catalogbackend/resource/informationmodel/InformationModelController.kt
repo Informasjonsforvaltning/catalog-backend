@@ -34,7 +34,8 @@ class InformationModelController(private val operations: CatalogResourceOperatio
 
     @Operation(
         summary = "Search the information models of a catalog",
-        description = "Free text over title and description. Filters: `published` (true or false) and `status` (status URIs).",
+        description = "Free text over title and description. Filters: `published` (true or false) and `status` (status URIs). " +
+            "Matching and totals follow the search index, which can lag a change by a moment; hits are read from the database.",
     )
     @PreAuthorize(Authorities.READ)
     @PostMapping("/search", consumes = [MediaType.APPLICATION_JSON_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE])
@@ -43,7 +44,10 @@ class InformationModelController(private val operations: CatalogResourceOperatio
             InformationModelSearchPage(operations.search(INFORMATION_MODEL, catalogId, search, mapper).map(::InformationModelResponse)),
         )
 
-    @Operation(summary = "Suggest information models whose title starts with what was typed", description = "Up to 10, best first.")
+    @Operation(
+        summary = "Suggest information models whose title starts with what was typed",
+        description = "Up to 10, best first, straight from the search index, which can lag a change by a moment.",
+    )
     @PreAuthorize(Authorities.READ)
     @GetMapping("/suggestions", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun suggest(
