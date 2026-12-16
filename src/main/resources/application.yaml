@@ -62,7 +62,7 @@ application:
   harvestAdminUri: ${ADMIN_API_BASE_URI}
   cors.originPatterns: "${CORS_ORIGIN_PATTERNS}"
   search:
-    indexPrefix: catalog-backend
+    indexPrefix: ${SEARCH_INDEX_PREFIX:catalog-backend}
 
 ---
 spring:
