@@ -55,6 +55,17 @@ class SearchIndexLayoutTest {
     }
 
     @Test
+    fun `an index of an alias that only starts with another is not the other's`() {
+        val physical = SearchIndexLayout.physicalName("catalog-backend-concepts", "0123456789ab", 1700000000000)
+        val longer = SearchIndexLayout.physicalName("catalog-backend-concepts-collections", "0123456789ab", 1700000000000)
+
+        assertTrue(SearchIndexLayout.isPhysicalOf(physical, "catalog-backend-concepts"))
+        assertFalse(SearchIndexLayout.isPhysicalOf(longer, "catalog-backend-concepts"))
+        assertFalse(SearchIndexLayout.isPhysicalOf(SearchIndexLayout.writeAlias(physical), "catalog-backend-concepts"))
+        assertFalse(SearchIndexLayout.isPhysicalOf("catalog-backend-concepts", "catalog-backend-concepts"))
+    }
+
+    @Test
     fun `the type's mapping sits under content, next to core's fields`() {
         @Suppress("UNCHECKED_CAST")
         val properties = SearchIndexLayout.mappings(content)["properties"] as Map<String, Any>

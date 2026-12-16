@@ -111,6 +111,20 @@ class SearchRebuildTest(
     }
 
     @Test
+    fun `a rebuild leaves the indices of a longer alias alone, and never writes to them`() {
+        val other = SearchIndexLayout.physicalName("$alias-other", manager.hash(FAKE_RESOURCE), 1)
+        client.indices().create { it.index(other).aliases(SearchIndexLayout.writeAlias(other)) { a -> a } }
+        try {
+            assertTrue(manager.rebuild(FAKE_RESOURCE))
+
+            assertTrue(exists(other))
+            assertFalse(SearchIndexLayout.writeAlias(other) in manager.writeTargets(FAKE_RESOURCE))
+        } finally {
+            client.indices().delete { it.index(other) }
+        }
+    }
+
+    @Test
     fun `an index auto-created under the alias's name is replaced by the alias`() {
         manager.aliasTargets(FAKE_RESOURCE).forEach { index -> client.indices().delete { it.index(index) } }
         client.indices().create { it.index(alias) }

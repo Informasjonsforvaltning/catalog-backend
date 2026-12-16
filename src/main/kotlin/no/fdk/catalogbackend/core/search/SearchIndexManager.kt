@@ -49,10 +49,9 @@ class SearchIndexManager(
         return targets.size == 1 && SearchIndexLayout.isOfHash(targets.single(), alias(resourceType), hash(resourceType))
     }
 
-    fun writeTargets(resourceType: ResourceType): List<String> =
-        client.indices().get { it.index(SearchIndexLayout.physicalPattern(alias(resourceType))) }.indices()
-            .mapNotNull { (index, state) -> SearchIndexLayout.writeAlias(index).takeIf { it in state.aliases() } }
-            .sorted()
+    fun writeTargets(resourceType: ResourceType): List<String> = physicalIndices(alias(resourceType))
+        .mapNotNull { (index, state) -> SearchIndexLayout.writeAlias(index).takeIf { it in state.aliases() } }
+        .sorted()
 
     /** Builds a new index of every resource of the type and moves the alias to it. */
     fun rebuild(resourceType: ResourceType): Boolean = withLock(resourceType) { rebuildLocked(resourceType) } ?: false
@@ -176,13 +175,16 @@ class SearchIndexManager(
     }
 
     private fun deleteAllBut(alias: String, keep: String) {
-        val stale = client.indices().get { it.index(SearchIndexLayout.physicalPattern(alias)) }.indices().keys - keep
+        val stale = physicalIndices(alias).keys - keep
         stale.forEach { index ->
             runCatching {
                 client.indices().delete { it.index(index) }
             }.onFailure { logger.warn("Could not delete stale search index {}", index, it) }
         }
     }
+
+    private fun physicalIndices(alias: String) = client.indices().get { it.index(SearchIndexLayout.physicalPattern(alias)) }.indices()
+        .filterKeys { SearchIndexLayout.isPhysicalOf(it, alias) }
 
     private fun aliasTargets(alias: String): Set<String> = if (client.indices().existsAlias {
             it.name(alias)

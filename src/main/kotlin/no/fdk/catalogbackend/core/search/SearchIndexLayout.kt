@@ -10,6 +10,8 @@ object SearchIndexLayout {
 
     const val LAYOUT_VERSION = 2
 
+    private const val HASH_LENGTH = 12
+
     fun alias(indexPrefix: String, pathSegment: String): String = "$indexPrefix-$pathSegment"
 
     fun physicalName(alias: String, hash: String, suffix: Long): String = "$alias-$hash-$suffix"
@@ -17,6 +19,8 @@ object SearchIndexLayout {
     fun physicalPattern(alias: String): String = "$alias-*"
 
     fun isOfHash(physicalName: String, alias: String, hash: String): Boolean = physicalName.startsWith("$alias-$hash-")
+
+    fun isPhysicalOf(name: String, alias: String): Boolean = Regex("${Regex.escape(alias)}-[0-9a-f]{$HASH_LENGTH}-\\d+").matches(name)
 
     /**
      * Writes go through an alias with `require_alias`,
@@ -67,7 +71,7 @@ object SearchIndexLayout {
         )
         return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
             .joinToString("") { "%02x".format(it) }
-            .take(12)
+            .take(HASH_LENGTH)
     }
 
     private fun sorted(value: Any?): Any? = when (value) {
