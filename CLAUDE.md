@@ -7,7 +7,7 @@ Guidance for humans and AI agents working in this repository.
 - Kotlin / Java / Spring Boot / Maven (`finalName=app`)
 - PostgreSQL + JPA + Flyway (`ddl-auto: validate` in every profile)
 - Jena for RDF; springdoc for OpenAPI (no hand-maintained `specification.yaml`)
-- Elasticsearch 8 for search (Boot's 9.x client, with `compatible-with=8` headers in `config/ElasticsearchConfig.kt`)
+- Elasticsearch 8.19 for search (Boot's 9.x client, with `compatible-with=8` headers in `config/ElasticsearchConfig.kt`)
 - Tests: JUnit `@Tag("unit")` → Surefire, `@Tag("integration")` → Failsafe; JaCoCo merges to `./target/site/jacoco/jacoco.xml`
 
 ```bash

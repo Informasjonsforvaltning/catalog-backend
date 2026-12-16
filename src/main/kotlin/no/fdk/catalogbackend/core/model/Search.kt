@@ -44,7 +44,7 @@ data class PageMeta(
     @field:Schema(description = "Zero-based page number")
     val number: Int,
     val size: Int,
-    @field:Schema(description = "Hits across all pages")
+    @field:Schema(description = "Hits across all pages, as counted by the search index.")
     val totalElements: Long,
     val totalPages: Long,
 )

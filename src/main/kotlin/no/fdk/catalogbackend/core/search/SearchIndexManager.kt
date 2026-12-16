@@ -107,7 +107,7 @@ class SearchIndexManager(
 
     private fun nextSuffix(): Long = lastSuffix.updateAndGet { maxOf(it + 1, System.currentTimeMillis()) }
 
-    fun lockKey(resourceType: ResourceType): Long = "search-index:${resourceType.key}".hashCode().toLong()
+    fun lockKey(resourceType: ResourceType): Pair<Int, Int> = LOCK_NAMESPACE to resourceType.key.hashCode()
 
     private fun rebuildLocked(resourceType: ResourceType): Boolean {
         val alias = alias(resourceType)
@@ -217,14 +217,17 @@ class SearchIndexManager(
         },
     )
 
-    private fun Connection.advisory(function: String, key: Long): Boolean = prepareStatement("SELECT $function(?)").use { statement ->
-        statement.setLong(1, key)
-        statement.executeQuery().use { it.next() && it.getBoolean(1) }
-    }
+    private fun Connection.advisory(function: String, key: Pair<Int, Int>): Boolean =
+        prepareStatement("SELECT $function(?, ?)").use { statement ->
+            statement.setInt(1, key.first)
+            statement.setInt(2, key.second)
+            statement.executeQuery().use { it.next() && it.getBoolean(1) }
+        }
 
     private companion object {
         val logger = LoggerFactory.getLogger(SearchIndexManager::class.java)
         const val PAGE_SIZE = 500
+        const val LOCK_NAMESPACE = 0x53524348
         const val VERSION_CONFLICT = 409
         const val INDEX_NOT_FOUND = "index_not_found_exception"
     }

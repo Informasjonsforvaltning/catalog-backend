@@ -140,12 +140,12 @@ class SearchRebuildTest(
 
         jdbcTemplate.execute(
             ConnectionCallback { connection ->
-                val key = manager.lockKey(FAKE_RESOURCE)
-                connection.createStatement().use { it.execute("SELECT pg_advisory_lock($key)") }
+                val (namespace, key) = manager.lockKey(FAKE_RESOURCE)
+                connection.createStatement().use { it.execute("SELECT pg_advisory_lock($namespace, $key)") }
                 try {
                     assertFalse(manager.rebuild(FAKE_RESOURCE))
                 } finally {
-                    connection.createStatement().use { it.execute("SELECT pg_advisory_unlock($key)") }
+                    connection.createStatement().use { it.execute("SELECT pg_advisory_unlock($namespace, $key)") }
                 }
             },
         )

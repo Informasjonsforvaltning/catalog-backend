@@ -21,6 +21,7 @@ class SearchQueryFactory {
         validatePaging(search.page, search.size)
         val filters = listOf(term("catalogId", FieldValue.of(catalogId))) + filters(search.filters, definition)
         val query = search.query?.trim()?.takeIf { it.isNotEmpty() }
+        val sortField = search.sort?.field ?: if (query != null) SearchSortField.RELEVANCE else SearchSortField.LAST_MODIFIED
 
         return SearchRequest.of { request ->
             request.index(index)
@@ -35,18 +36,7 @@ class SearchQueryFactory {
                         bool
                     }
                 }
-                .sort(
-                    sort(
-                        search.sort?.field ?: if (query !=
-                            null
-                        ) {
-                            SearchSortField.RELEVANCE
-                        } else {
-                            SearchSortField.LAST_MODIFIED
-                        },
-                        search.sort?.direction,
-                    ),
-                )
+                .sort(sort(sortField, search.sort?.direction))
         }
     }
 
