@@ -125,7 +125,11 @@ class SearchIndexManager(
             moveAlias(alias, name)
             logger.info("Search index {} now serves {} with {} resource(s)", name, alias, count)
         } catch (e: Exception) {
-            runCatching { client.indices().delete { it.index(name) } }
+            if (runCatching { name in aliasTargets(alias) }.getOrDefault(true)) {
+                logger.error("Rebuild of {} failed after {} may have started serving {}, keeping it", resourceType, name, alias)
+            } else {
+                runCatching { client.indices().delete { it.index(name) } }
+            }
             throw e
         }
         deleteAllBut(alias, name)

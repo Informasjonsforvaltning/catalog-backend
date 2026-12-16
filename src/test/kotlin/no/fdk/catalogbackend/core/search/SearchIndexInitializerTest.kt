@@ -44,18 +44,20 @@ class SearchIndexInitializerTest {
     }
 
     @Test
-    fun `an unreachable Elasticsearch is retried until the index exists`() {
-        whenever(manager.aliasTargets(FAKE_RESOURCE)).doThrow(IllegalStateException("down")).thenReturn(emptySet())
+    fun `every tick checks again, so an unreachable Elasticsearch is retried and a lost index is recreated`() {
+        whenever(manager.aliasTargets(FAKE_RESOURCE))
+            .doThrow(IllegalStateException("down"))
+            .thenReturn(emptySet())
+            .thenReturn(setOf("current"))
+            .thenReturn(emptySet())
+        whenever(manager.isCurrent(FAKE_RESOURCE)).thenReturn(true)
         whenever(manager.createIfMissing(FAKE_RESOURCE)).thenReturn(true)
         val schedule = SearchIndexInitializerSchedule(initializer)
 
-        schedule.run()
-        assertFalse(schedule.isDone)
-        schedule.run()
-        assertTrue(schedule.isDone)
-        schedule.run()
+        repeat(4) { schedule.run() }
 
-        verify(manager, times(2)).aliasTargets(FAKE_RESOURCE)
+        verify(manager, times(4)).aliasTargets(FAKE_RESOURCE)
+        verify(manager, times(2)).createIfMissing(FAKE_RESOURCE)
     }
 
     @Test
