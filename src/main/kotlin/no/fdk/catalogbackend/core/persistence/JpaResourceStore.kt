@@ -2,8 +2,7 @@ package no.fdk.catalogbackend.core.persistence
 
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.spi.ResourceStore
-import org.springframework.data.domain.PageRequest
-import org.springframework.data.domain.Sort
+import org.springframework.data.domain.Limit
 import kotlin.reflect.KClass
 
 /**
@@ -35,8 +34,11 @@ abstract class JpaResourceStore<T : CatalogResourceEntity>(
     override fun findAllById(ids: Collection<String>): List<CatalogResourceEntity> =
         if (ids.isEmpty()) emptyList() else repository.findAllById(ids)
 
-    override fun findPage(page: Int, size: Int): List<CatalogResourceEntity> =
-        repository.findAll(PageRequest.of(page, size, Sort.by("id"))).content
+    override fun findPageAfter(afterId: String?, size: Int): List<CatalogResourceEntity> = if (afterId == null) {
+        repository.findAllByOrderByIdAsc(Limit.of(size))
+    } else {
+        repository.findAllByIdGreaterThanOrderByIdAsc(afterId, Limit.of(size))
+    }
 
     override fun save(entity: CatalogResourceEntity): CatalogResourceEntity = repository.save(entity.narrow())
 

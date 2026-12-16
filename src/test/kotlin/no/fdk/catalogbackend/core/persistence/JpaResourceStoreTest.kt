@@ -83,6 +83,20 @@ class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry, @par
     }
 
     @Test
+    fun `paging by id skips nothing when a row of an earlier page is deleted`() {
+        listOf("keyset-a", "keyset-b", "keyset-c").forEach { persist(it) }
+        entityManager.flush()
+
+        val first = store().findPageAfter("keyset-", 2)
+        assertEquals(listOf("keyset-a", "keyset-b"), first.map { it.id })
+        store().delete(first.first())
+        entityManager.flush()
+
+        val second = store().findPageAfter(first.last().id, 2).filter { it.id.startsWith("keyset-") }
+        assertEquals(listOf("keyset-c"), second.map { it.id })
+    }
+
+    @Test
     fun `newEntity produces the type's own entity`() {
         assertTrue(store().newEntity() is FakeResourceEntity)
     }

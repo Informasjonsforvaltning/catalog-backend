@@ -137,10 +137,11 @@ class SearchIndexManager(
     private fun load(resourceType: ResourceType, index: String): Int {
         val store = registry.store(resourceType)
         val versionStore = registry.versionStore(resourceType)
-        var page = 0
+        var lastId: String? = null
         var total = 0
         do {
-            val resources = store.findPage(page++, PAGE_SIZE)
+            val resources = store.findPageAfter(lastId, PAGE_SIZE)
+            lastId = resources.lastOrNull()?.id
             val versions = versionStore.findCurrentVersions(resources.map { it.id })
             val operations = resources.mapNotNull { resource ->
                 versions[resource.id]?.let { indexOperation(index, resourceType, resource, it) }
