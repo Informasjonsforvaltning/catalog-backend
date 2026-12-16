@@ -24,6 +24,10 @@ class GlobalExceptionHandler {
         ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, ex.message)
 
     @ExceptionHandler
+    fun handleServiceUnavailableException(ex: ServiceUnavailableException): ProblemDetail =
+        ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.message)
+
+    @ExceptionHandler
     fun handleJacksonException(ex: JacksonException): ProblemDetail =
         ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.originalMessage)
 

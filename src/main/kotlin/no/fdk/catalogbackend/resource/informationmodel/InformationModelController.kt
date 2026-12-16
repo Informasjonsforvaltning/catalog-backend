@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import no.fdk.catalogbackend.core.model.JsonPatchOperation
 import no.fdk.catalogbackend.core.model.ResourceVersionInfo
+import no.fdk.catalogbackend.core.model.SearchRequest
 import no.fdk.catalogbackend.core.web.CatalogResourceOperations
 import no.fdk.catalogbackend.security.Authorities
 import org.springframework.http.MediaType
@@ -28,6 +29,17 @@ class InformationModelController(private val operations: CatalogResourceOperatio
     @GetMapping(produces = [MediaType.APPLICATION_JSON_VALUE])
     fun findAll(@PathVariable catalogId: String): ResponseEntity<List<InformationModelResponse>> =
         ResponseEntity.ok(operations.findAll(INFORMATION_MODEL, catalogId, mapper).map(::InformationModelResponse))
+
+    @Operation(
+        summary = "Search the information models of a catalog",
+        description = "Free text over title and description. Filters: `published` (true or false) and `status` (status URIs).",
+    )
+    @PreAuthorize(Authorities.READ)
+    @PostMapping("/search", consumes = [MediaType.APPLICATION_JSON_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun search(@PathVariable catalogId: String, @RequestBody search: SearchRequest): ResponseEntity<InformationModelSearchPage> =
+        ResponseEntity.ok(
+            InformationModelSearchPage(operations.search(INFORMATION_MODEL, catalogId, search, mapper).map(::InformationModelResponse)),
+        )
 
     @Operation(summary = "Get an information model by id")
     @PreAuthorize(Authorities.READ)

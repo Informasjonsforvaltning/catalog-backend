@@ -6,6 +6,7 @@ import no.fdk.catalogbackend.core.model.LocalizedStrings
 import no.fdk.catalogbackend.core.model.ResourceRegistration
 import no.fdk.catalogbackend.core.model.ResourceRelation
 import no.fdk.catalogbackend.core.model.ResourceResponse
+import no.fdk.catalogbackend.core.model.SearchPage
 import no.fdk.catalogbackend.core.model.VersionNumber
 
 data class ModelDocument(
@@ -39,6 +40,10 @@ data class InformationModelValues(
 /** Concrete so OpenAPI names the schema. */
 @Schema(name = "InformationModel", description = "An information model: identity, one version and its content")
 class InformationModelResponse(response: ResourceResponse<InformationModelValues>) : ResourceResponse<InformationModelValues>(response)
+
+/** Concrete so OpenAPI names the schema. */
+@Schema(name = "InformationModelSearchPage", description = "One page of information models matching a search")
+class InformationModelSearchPage(page: SearchPage<InformationModelResponse>) : SearchPage<InformationModelResponse>(page)
 
 /** Concrete so OpenAPI names the schema. */
 @Schema(name = "InformationModelRegistration", description = "Registers an information model")
