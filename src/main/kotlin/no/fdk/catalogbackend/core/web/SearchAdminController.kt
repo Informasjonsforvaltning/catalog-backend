@@ -25,7 +25,7 @@ class SearchAdminController(private val registry: ResourceRegistry, private val 
             "the old index until the new one is complete. Returns the path segments being rebuilt; a type another " +
             "instance is already rebuilding is skipped, and when every requested type is skipped the answer is 409.",
     )
-    @PreAuthorize(Authorities.ROOT)
+    @PreAuthorize(Authorities.IS_ROOT_ADMIN)
     @PostMapping("/reindex", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun reindex(@RequestParam(required = false) type: String?): ResponseEntity<List<String>> {
         val resourceTypes = if (type == null) {

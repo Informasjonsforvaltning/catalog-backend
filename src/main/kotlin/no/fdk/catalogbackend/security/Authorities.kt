@@ -11,5 +11,5 @@ object Authorities {
 
     const val ROOT_ADMIN = "system:root:admin"
 
-    const val ROOT = "hasAuthority('$ROOT_ADMIN')"
+    const val IS_ROOT_ADMIN = "hasAuthority('$ROOT_ADMIN')"
 }

@@ -8,7 +8,7 @@ import java.util.SortedMap
 object SearchIndexLayout {
     const val SORT_LABEL_NORMALIZER = "lowercase_normalizer"
 
-    const val LAYOUT_VERSION = 2
+    const val LAYOUT_VERSION = 1
 
     private const val HASH_LENGTH = 12
 
