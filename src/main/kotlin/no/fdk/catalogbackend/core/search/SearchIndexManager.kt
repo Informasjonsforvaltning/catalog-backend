@@ -108,6 +108,7 @@ class SearchIndexManager(
 
     private fun rebuildLocked(lease: Lease): Boolean {
         val resourceType = lease.resourceType
+        renew(lease)
         val alias = alias(resourceType)
         val mappings = mappings(resourceType)
         val name = SearchIndexLayout.physicalName(

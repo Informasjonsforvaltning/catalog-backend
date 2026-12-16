@@ -2,6 +2,7 @@ package no.fdk.catalogbackend.core.web
 
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.search.SearchIndexManager
+import no.fdk.catalogbackend.core.search.SearchRebuildLease
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
 import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
@@ -11,6 +12,7 @@ import no.fdk.catalogbackend.testsupport.jwt.JwtToken
 import no.fdk.catalogbackend.testsupport.startMockServer
 import no.fdk.catalogbackend.testsupport.stopMockServer
 import org.hamcrest.Matchers.containsInAnyOrder
+import org.hamcrest.Matchers.containsString
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Tag
@@ -24,6 +26,7 @@ import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.post
+import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -36,6 +39,7 @@ class SearchAdminControllerTest(
     @param:Autowired val mockMvc: MockMvc,
     @param:Autowired val manager: SearchIndexManager,
     @param:Autowired val registry: ResourceRegistry,
+    @param:Autowired val leases: SearchRebuildLease,
 ) {
     companion object {
         @JvmStatic
@@ -92,6 +96,37 @@ class SearchAdminControllerTest(
         }
 
         awaitRebuilt(before)
+    }
+
+    @Test
+    fun `a type another instance is rebuilding is a conflict`() {
+        val before = manager.aliasTargets(FAKE_RESOURCE)
+        val lease = leases.tryAcquire(FAKE_RESOURCE)!!
+        try {
+            reindex(Access.ROOT, "fake-resources").andExpect {
+                status { isConflict() }
+                jsonPath("$.detail") { value(containsString("fake-resources")) }
+            }
+        } finally {
+            leases.release(lease)
+        }
+        assertEquals(before, manager.aliasTargets(FAKE_RESOURCE))
+    }
+
+    @Test
+    fun `reindexing every type skips the ones another instance is rebuilding`() {
+        val others = registry.resourceTypes.filter { it != FAKE_RESOURCE }
+        val before = others.associateWith { manager.aliasTargets(it) }
+        val lease = leases.tryAcquire(FAKE_RESOURCE)!!
+        try {
+            reindex(Access.ROOT).andExpect {
+                status { isAccepted() }
+                jsonPath("$") { value(containsInAnyOrder("information-models", "archiving-fake-resources")) }
+            }
+            awaitRebuilt(before)
+        } finally {
+            leases.release(lease)
+        }
     }
 
     @Test

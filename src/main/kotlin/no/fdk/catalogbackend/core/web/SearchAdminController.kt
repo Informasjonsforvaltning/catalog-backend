@@ -5,6 +5,7 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import no.fdk.catalogbackend.core.search.SearchReindexer
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
 import no.fdk.catalogbackend.exception.BadRequestException
+import no.fdk.catalogbackend.exception.ConflictException
 import no.fdk.catalogbackend.security.Authorities
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -21,7 +22,8 @@ class SearchAdminController(private val registry: ResourceRegistry, private val 
     @Operation(
         summary = "Rebuild search indices from Postgres",
         description = "Every type, or the one whose path segment is `type`. Runs in the background; searches keep using " +
-            "the old index until the new one is complete. Returns the path segments being rebuilt.",
+            "the old index until the new one is complete. Returns the path segments being rebuilt; a type another " +
+            "instance is already rebuilding is skipped, and when every requested type is skipped the answer is 409.",
     )
     @PreAuthorize(Authorities.ROOT)
     @PostMapping("/reindex", produces = [MediaType.APPLICATION_JSON_VALUE])
@@ -31,7 +33,10 @@ class SearchAdminController(private val registry: ResourceRegistry, private val 
         } else {
             listOf(registry.resourceTypeForPathSegment(type) ?: throw BadRequestException("Unknown resource type $type"))
         }
-        reindexer.reindexInBackground(resourceTypes)
-        return ResponseEntity.accepted().body(resourceTypes.map { registry.metadata(it).pathSegment })
+        val (started, skipped) = reindexer.start(resourceTypes)
+        if (started.isEmpty()) {
+            throw ConflictException("Already being rebuilt: ${skipped.joinToString { registry.metadata(it).pathSegment }}")
+        }
+        return ResponseEntity.accepted().body(started.map { registry.metadata(it).pathSegment })
     }
 }
