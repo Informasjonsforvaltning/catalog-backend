@@ -8,6 +8,8 @@ import java.util.SortedMap
 object SearchIndexLayout {
     const val SORT_LABEL_NORMALIZER = "lowercase_normalizer"
 
+    const val LAYOUT_VERSION = 2
+
     fun alias(indexPrefix: String, pathSegment: String): String = "$indexPrefix-$pathSegment"
 
     fun physicalName(alias: String, hash: String, suffix: Long): String = "$alias-$hash-$suffix"
@@ -15,6 +17,12 @@ object SearchIndexLayout {
     fun physicalPattern(alias: String): String = "$alias-*"
 
     fun isOfHash(physicalName: String, alias: String, hash: String): Boolean = physicalName.startsWith("$alias-$hash-")
+
+    /**
+     * Writes go through an alias with `require_alias`,
+     * so a write racing an index deletion fails instead of auto-creating a stray index.
+     */
+    fun writeAlias(physicalName: String): String = "$physicalName-write"
 
     val settings: Map<String, Any> = mapOf(
         "number_of_shards" to 1,
@@ -48,7 +56,15 @@ object SearchIndexLayout {
     )
 
     fun hash(settings: Map<String, Any>, mappings: Map<String, Any>): String {
-        val canonical = jacksonObjectMapper().writeValueAsString(sorted(mapOf("settings" to settings, "mappings" to mappings)))
+        val canonical = jacksonObjectMapper().writeValueAsString(
+            sorted(
+                mapOf(
+                    "layout" to LAYOUT_VERSION,
+                    "settings" to settings,
+                    "mappings" to mappings,
+                ),
+            ),
+        )
         return MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray())
             .joinToString("") { "%02x".format(it) }
             .take(12)

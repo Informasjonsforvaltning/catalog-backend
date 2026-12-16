@@ -16,6 +16,8 @@ import org.springframework.stereotype.Component
 import tools.jackson.databind.ObjectMapper
 import java.io.StringReader
 import java.sql.Connection
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -47,6 +49,11 @@ class SearchIndexManager(
         return targets.size == 1 && SearchIndexLayout.isOfHash(targets.single(), alias(resourceType), hash(resourceType))
     }
 
+    fun writeTargets(resourceType: ResourceType): List<String> =
+        client.indices().get { it.index(SearchIndexLayout.physicalPattern(alias(resourceType))) }.indices()
+            .mapNotNull { (index, state) -> SearchIndexLayout.writeAlias(index).takeIf { it in state.aliases() } }
+            .sorted()
+
     /** Builds a new index of every resource of the type and moves the alias to it. */
     fun rebuild(resourceType: ResourceType): Boolean = withLock(resourceType) { rebuildLocked(resourceType) } ?: false
 
@@ -66,13 +73,26 @@ class SearchIndexManager(
         }
     }
 
+    fun deleteOperation(index: String, resourceId: String): BulkOperation = BulkOperation.of { operation ->
+        operation.delete { deletion ->
+            deletion.index(index)
+                .id(resourceId)
+                .version(ChronoUnit.MICROS.between(Instant.EPOCH, Instant.now()))
+                .versionType(VersionType.External)
+        }
+    }
+
     /** Runs [operations], a version conflict means a newer state is already indexed. */
-    fun bulk(operations: List<BulkOperation>) {
-        if (operations.isEmpty()) return
-        val response = client.bulk { it.operations(operations) }
-        if (!response.errors()) return
-        val failures = response.items().mapNotNull { item -> item.error()?.takeIf { item.status() != VERSION_CONFLICT } }
-        check(failures.isEmpty()) { "Bulk indexing failed for ${failures.size} document(s), first: ${failures.first().reason()}" }
+    fun bulk(operations: List<BulkOperation>, requireAlias: Boolean = false): Map<String, String> {
+        if (operations.isEmpty()) return emptyMap()
+        val response = client.bulk { it.operations(operations).requireAlias(requireAlias) }
+        if (!response.errors()) return emptyMap()
+        return response.items()
+            .filter { item ->
+                val error = item.error() ?: return@filter false
+                item.status() != VERSION_CONFLICT && !(requireAlias && error.type() == INDEX_NOT_FOUND)
+            }
+            .associate { item -> (item.id() ?: "") to (item.error()?.reason() ?: item.error()?.type() ?: "unknown error") }
     }
 
     private val lastSuffix = AtomicLong()
@@ -107,6 +127,7 @@ class SearchIndexManager(
     private fun createIndex(name: String, mappings: Map<String, Any>) {
         client.indices().create { request ->
             request.index(name)
+                .aliases(SearchIndexLayout.writeAlias(name)) { it }
                 .settings(IndexSettings.of { it.withJson(StringReader(objectMapper.writeValueAsString(SearchIndexLayout.settings))) })
                 .mappings(TypeMapping.of { it.withJson(StringReader(objectMapper.writeValueAsString(mappings))) })
         }
@@ -124,7 +145,8 @@ class SearchIndexManager(
             val operations = resources.mapNotNull { resource ->
                 versions[resource.id]?.let { indexOperation(index, resourceType, resource, it) }
             }
-            bulk(operations)
+            val failures = bulk(operations)
+            check(failures.isEmpty()) { "Indexing failed for ${failures.size} resource(s), first: ${failures.values.first()}" }
             total += operations.size
         } while (resources.size == PAGE_SIZE)
         return total
@@ -191,5 +213,6 @@ class SearchIndexManager(
         val logger = LoggerFactory.getLogger(SearchIndexManager::class.java)
         const val PAGE_SIZE = 500
         const val VERSION_CONFLICT = 409
+        const val INDEX_NOT_FOUND = "index_not_found_exception"
     }
 }

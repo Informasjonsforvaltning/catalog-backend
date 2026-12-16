@@ -51,6 +51,7 @@ class SearchIndexLayoutTest {
         assertEquals("catalog-backend-information-models-*", SearchIndexLayout.physicalPattern(alias))
         assertTrue(SearchIndexLayout.isOfHash(name, alias, "0123456789ab"))
         assertFalse(SearchIndexLayout.isOfHash(name, alias, "ba9876543210"))
+        assertEquals("$name-write", SearchIndexLayout.writeAlias(name))
     }
 
     @Test

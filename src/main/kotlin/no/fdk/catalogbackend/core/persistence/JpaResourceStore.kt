@@ -32,6 +32,9 @@ abstract class JpaResourceStore<T : CatalogResourceEntity>(
 
     override fun findPublishedById(id: String): CatalogResourceEntity? = repository.findByIdAndPublishedIsTrue(id)
 
+    override fun findAllById(ids: Collection<String>): List<CatalogResourceEntity> =
+        if (ids.isEmpty()) emptyList() else repository.findAllById(ids)
+
     override fun findPage(page: Int, size: Int): List<CatalogResourceEntity> =
         repository.findAll(PageRequest.of(page, size, Sort.by("id"))).content
 

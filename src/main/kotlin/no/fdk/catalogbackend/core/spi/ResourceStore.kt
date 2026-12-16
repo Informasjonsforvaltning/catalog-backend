@@ -24,6 +24,9 @@ interface ResourceStore {
 
     fun findPublishedById(id: String): CatalogResourceEntity?
 
+    /** The resources among [ids] that exist, in any catalog. */
+    fun findAllById(ids: Collection<String>): List<CatalogResourceEntity>
+
     /** One page of every resource of the type.. */
     fun findPage(page: Int, size: Int): List<CatalogResourceEntity>
 

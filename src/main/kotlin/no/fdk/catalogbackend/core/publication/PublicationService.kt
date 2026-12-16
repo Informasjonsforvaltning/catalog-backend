@@ -2,6 +2,7 @@ package no.fdk.catalogbackend.core.publication
 
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.model.SemVer
+import no.fdk.catalogbackend.core.search.SearchIndexQueue
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.core.service.VersionedResource
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
@@ -15,6 +16,7 @@ class PublicationService(
     private val catalogResourceService: CatalogResourceService,
     private val registry: ResourceRegistry,
     private val eventPublisher: ApplicationEventPublisher,
+    private val searchIndexQueue: SearchIndexQueue,
 ) {
     /** Publishes the resource's current version and makes it the one served on the public RDF routes. */
     @Transactional
@@ -48,6 +50,7 @@ class PublicationService(
         resource.latestPublishedVersionId = savedVersion.id
         resource.lastModified = now
         val saved = store.save(resource)
+        searchIndexQueue.enqueue(resourceType, catalogId, id)
 
         eventPublisher.publishEvent(
             HarvestCatalogEvent(
@@ -73,6 +76,7 @@ class PublicationService(
         resource.published = false
         resource.lastModified = CatalogResourceService.now()
         val saved = store.save(resource)
+        searchIndexQueue.enqueue(resourceType, catalogId, id)
 
         eventPublisher.publishEvent(HarvestCatalogEvent(resourceType = resourceType, catalogId = catalogId))
 
