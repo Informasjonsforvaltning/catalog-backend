@@ -39,13 +39,15 @@ class SearchService(
         return response.hits().hits().mapNotNull { it.source()?.toSuggestion() }
     }
 
-    private fun Map<*, *>.toSuggestion(): Suggestion {
-        val label = this["label"] as Map<*, *>?
+    private fun Map<*, *>.toSuggestion(): Suggestion? {
+        val id = this["id"] as? String ?: return null
+        val published = this["published"] as? Boolean ?: return null
+        val label = this["label"] as? Map<*, *>
         return Suggestion(
-            id = this["id"] as String,
-            published = this["published"] as Boolean,
+            id = id,
+            published = published,
             label = label?.let {
-                LocalizedStrings(nb = it["nb"] as String?, nn = it["nn"] as String?, en = it["en"] as String?, no = it["no"] as String?)
+                LocalizedStrings(nb = it["nb"] as? String, nn = it["nn"] as? String, en = it["en"] as? String, no = it["no"] as? String)
             },
         )
     }

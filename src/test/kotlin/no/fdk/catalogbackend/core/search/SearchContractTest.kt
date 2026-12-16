@@ -281,6 +281,21 @@ class SearchContractTest(
     }
 
     @Test
+    fun `a malformed document in the index is left out of suggestions`() {
+        val id = register("$word gyldig")
+        indexNow()
+        val alias = manager.alias(FAKE_RESOURCE)
+        val malformed = "malformed-$word"
+        client.index { it.index(alias).id(malformed).document(mapOf("catalogId" to CATALOG_ID, "label" to mapOf("nb" to "$word ugyldig"))) }
+        client.indices().refresh { it.index(alias) }
+        try {
+            assertEquals(listOf(id), suggestions(word).map { it["id"] })
+        } finally {
+            client.delete { it.index(alias).id(malformed) }
+        }
+    }
+
+    @Test
     fun `suggestions need read access, and a blank query suggests nothing`() {
         suggest(word, access = Access.WRONG_ORG_WRITE).andExpect { status { isForbidden() } }
         assertTrue(suggestions("  ").isEmpty())
