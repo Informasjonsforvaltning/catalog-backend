@@ -22,7 +22,7 @@ class ElasticsearchTestcontainer {
 
     companion object {
         val container: ElasticsearchContainer by lazy {
-            ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:8.19.19")
+            ElasticsearchContainer("docker.elastic.co/elasticsearch/elasticsearch:9.5.8")
                 .withEnv(mapOf("xpack.security.enabled" to "false", "ES_JAVA_OPTS" to "-Xms512m -Xmx512m"))
                 .apply { start() }
         }
