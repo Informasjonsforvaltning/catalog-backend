@@ -1,7 +1,9 @@
 package no.fdk.catalogbackend.core.persistence
 
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.NoRepositoryBean
 import org.springframework.data.repository.query.Param
@@ -15,6 +17,11 @@ interface CatalogResourceRepository<T : CatalogResourceEntity> : JpaRepository<T
     fun findAllByCatalogId(catalogId: String): List<T>
 
     fun findByIdAndCatalogId(id: String, catalogId: String): T?
+
+    /** The row, locked for the rest of the transaction. */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT e FROM #{#entityName} e WHERE e.id = :id AND e.catalogId = :catalogId")
+    fun findForUpdate(@Param("id") id: String, @Param("catalogId") catalogId: String): T?
 
     fun findAllByPublishedIsTrue(): List<T>
 

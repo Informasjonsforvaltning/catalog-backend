@@ -28,6 +28,9 @@ class ResourceRegistry(
             require(duplicates.isEmpty()) {
                 "More than one resource type registered for path segment(s) ${duplicates.joinToString()}"
             }
+            require(pairs.none { it.first == HISTORY_PATH_SEGMENT }) {
+                "Path segment $HISTORY_PATH_SEGMENT is reserved for the catalog history routes"
+            }
         }
         .toMap()
 
@@ -79,5 +82,10 @@ class ResourceRegistry(
         val duplicates = groupBy(keySelector).filterValues { it.size > 1 }.keys
         require(duplicates.isEmpty()) { "More than one $kind registered for resource type(s) ${duplicates.joinToString()}" }
         return associateBy(keySelector)
+    }
+
+    companion object {
+        /** Reserved for the catalog history feed, so no type may claim it. */
+        const val HISTORY_PATH_SEGMENT = "history"
     }
 }

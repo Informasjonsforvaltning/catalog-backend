@@ -47,6 +47,11 @@ class JsonPatchServiceTest {
     }
 
     @Test
+    fun `replace with null clears a nullable field`() {
+        assertEquals(null, patch(JsonPatchOperation(OpEnum.REPLACE, "/content/title", null)).content().title)
+    }
+
+    @Test
     fun `a version number is read back from its string form`() {
         val patched = patch(JsonPatchOperation(OpEnum.REPLACE, "/version/number", "2.1.0"))
 

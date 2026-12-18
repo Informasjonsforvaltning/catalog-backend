@@ -12,12 +12,14 @@ import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.ARCHIVING_FAKE_RESOURCE
 import no.fdk.catalogbackend.testsupport.fake.ArchivingFakeResourceVersionEntity
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
+import no.fdk.catalogbackend.testsupport.update
 import org.apache.jena.riot.Lang
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.security.test.context.support.WithMockUser
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
@@ -31,6 +33,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
+@WithMockUser
 @Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class ArchivingTest(

@@ -40,7 +40,7 @@ no.fdk.catalogbackend
 ├── config/ security/ exception/     # cross-cutting
 ├── core/                            # mechanism only — never names a concrete type or table
 │   ├── model/ spi/ persistence/ service/
-│   ├── publication/ rdf/ search/ web/
+│   ├── history/ publication/ rdf/ search/ web/
 └── resource/<type>/                 # one self-contained package per resource type
 ```
 
@@ -48,7 +48,7 @@ no.fdk.catalogbackend
 
 - `core..` must not depend on `resource..`
 - Resource types must not depend on each other
-- Only `resource..` may declare `@Entity` / `@Table` (core's tables, `search_index_outbox` and `search_index_rebuild_lease`, are plain JDBC)
+- Only `resource..` may declare `@Entity` / `@Table` (core's tables, `search_index_outbox`, `search_index_rebuild_lease` and `resource_history`, are plain JDBC)
 - Controllers live in `core.web` or `resource..`
 - Core reaches storage through `ResourceStore` / `ResourceVersionStore`, never `*Repository`
 
@@ -56,7 +56,7 @@ Core owns CRUD/patch/publish/RDF *pipelines*. Features own meaning: domain field
 
 `ResourceType` is a value class (`ResourceType("INFORMATION_MODEL")`), declared as a constant in the feature package — **not** an enum in core. Adding a type requires **zero core edits**.
 
-Startup: `ResourceRegistry` fails fast if a type is missing store / version store / metadata / mapper / RDF writer / search definition, or if two types claim the same `pathSegment`; `SearchDefinitionValidator` fails it if a search definition names unmapped or wrongly typed paths.
+Startup: `ResourceRegistry` fails fast if a type is missing store / version store / metadata / mapper / RDF writer / search definition, if two types claim the same `pathSegment`, or if one claims `history` (reserved for the history feed); `SearchDefinitionValidator` fails it if a search definition names unmapped or wrongly typed paths.
 
 ## Canonical tables: identity + versions
 
@@ -166,6 +166,8 @@ Checklist — one package, one migration (two tables), zero core edits:
 7. Golden RDF fixtures under `src/test/resources` and isomorphism tests; contract/auth tests as needed.
 8. Run `mvn clean verify`. If a contribution is missing, `ResourceRegistry` fails at context startup.
 
+History and its routes are automatic too: nothing to add per type (see History).
+
 Publish/harvest wiring is automatic: first publish in a catalog for that type creates a harvest-admin datasource; subsequent publishes/unpublishes/patches (when published) trigger harvest via `HarvestCatalogEvent` after commit.
 
 ### Public RDF routes
@@ -191,6 +193,20 @@ One Elasticsearch document per resource, holding its current version. Core build
 - Elasticsearch health is excluded from `/ready`: the outbox absorbs an outage. Metrics: `search.outbox.size`, `search.outbox.oldest.age` (from a row's first change; queueing it again keeps that and its failure count), and `search.outbox.failing` (rows that failed `application.search.worker.failingAfter` times or more, default 5; a row reaching it is logged as an error). Failing rows keep retrying at most every 5 minutes.
 - **Tests:** every integration test imports `ElasticsearchTestcontainer` (one container per JVM, and it creates the indices when the context is ready; never close a context, e.g. `@DirtiesContext`, or the container stops). Tests drain the outbox themselves (`worker.drain()`, then refresh the alias). All contexts share the index and the token's catalog, so search tests tag their resources with a random word and clean up committed rows.
 
+## History
+
+Core keeps the change history of every resource (`core/history`), replacing catalog-history-service for the types migrated here. One plain-JDBC table, `resource_history`, keyed by `(resource_type, catalog_id, resource_id)`: history belongs to the resource, not to a version.
+
+- **What an entry holds:** an RFC 6902 diff (jakarta `Json.createDiff`) between two snapshots `{version: {number}, content}` of a version, with content from the type's mapper, so paths match PATCH and the response shape (`/content/...`, `/version/number`). Nulls are dropped from both snapshots, so a field set to `null` is a `remove`. Plus the person and `datetime` (the change's `now()`, taken once the resource is locked).
+- **When:** `ResourceHistoryRecorder.record` runs in the transaction of the change (`MANDATORY`): register (from `{version: {}, content: {}}`), patch (current version before → after), `POST /{id}/versions` (the archived version → its copy), `DELETE /{id}/versions/{versionId}` (the deleted version → the version that is current again) and publish (only an archivable type's `0.x.y → 1.0.0`). Published and archived state are never recorded, so archive and unpublish write nothing; an empty diff writes no entry. A new mutating method that changes a version's number or content must record too.
+- **Ordering:** every change to an existing resource first takes `CatalogResourceService.lockForChange` (`SELECT … FOR UPDATE` on the identity row), so changes to one resource run in turn and each diff starts where the previous one ended; replaying a resource's history gives its current version. Entries are ordered by `seq` (an identity column, assigned at insert under that lock), never by `datetime`, which comes from the instance's clock. A patch reads, applies and writes under that lock (`update(…) { current -> VersionChange }`). A new mutating method must lock first too.
+- **Deleting a resource** deletes its history in the same transaction.
+- **Person:** from the token: `user_name` (else `sub`), `name`, `email`; any other authentication gives just its name. A change with no authenticated user throws `UnidentifiedUserException` (a 500), so service-level tests run as a user (`@WithMockUser`, or `asUser { }` from `testsupport/TestUser.kt` where MockMvc requests must stay anonymous).
+- **Routes** (`ResourceHistoryController` → `ResourceHistoryService`, `READ`), each returning `HistoryPage` (`hits` + `page`) with the query parameters of `HistoryPaging`: `page`, `size` (1–100) and `sortOrder` (`SortDirection`: `ASC` | `DESC` in any case, via `SortDirectionConverter`; default `DESC`); a bad value is a 400:
+  - `GET /catalogs/{catalogId}/history/{pathSegment}`: every resource of the type in the catalog. Not `/{pathSegment}/history`, which a type's `GET /{id}` outranks whenever its segment is long.
+  - `GET /catalogs/{catalogId}/{pathSegment}/{id}/history` and `.../history/{historyId}` (a `HistoryEntry`): 404 when the resource is not in the catalog, or the entry is not the resource's.
+- No backfill: resources migrated from elsewhere start with an empty history.
+
 ## Conventions
 
 - JSON Patch addresses the response shape and is an allow-list: an open version accepts `/content/**` and `/version/number`; an archived one only the mapper's `mutableAfterArchivePaths`. Everything else is a 400.
@@ -200,7 +216,7 @@ One Elasticsearch document per resource, holding its current version. Core build
 
 ## Deferred (do not invent here)
 
-- catalog-history-service integration
 - Pagination of `findAll` (siblings return `List<T>`; search is paged, add it in `ResourceStore` / service / operations when datasets migrate)
 - RDF import
 - Cross-type feeds beyond `/catalogs/count`
+- Keyset paging of history (`count(*)` + `OFFSET` today, which slows on deep pages of a long catalog feed)

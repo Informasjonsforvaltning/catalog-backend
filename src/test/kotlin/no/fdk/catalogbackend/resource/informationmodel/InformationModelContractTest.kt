@@ -2,6 +2,11 @@ package no.fdk.catalogbackend.resource.informationmodel
 
 import com.jayway.jsonpath.JsonPath
 import no.fdk.catalogbackend.config.ApplicationProperties
+import no.fdk.catalogbackend.core.history.ResourceHistoryStore
+import no.fdk.catalogbackend.core.model.HistoryPerson
+import no.fdk.catalogbackend.core.model.JsonPatchOperation
+import no.fdk.catalogbackend.core.model.OpEnum
+import no.fdk.catalogbackend.core.model.SortDirection
 import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.jwt.Access
@@ -30,6 +35,7 @@ import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.annotation.Transactional
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @Tag("integration")
@@ -41,6 +47,7 @@ import kotlin.test.assertTrue
 class InformationModelContractTest(
     @param:Autowired val mockMvc: MockMvc,
     @param:Autowired val applicationProperties: ApplicationProperties,
+    @param:Autowired val historyStore: ResourceHistoryStore,
 ) {
     companion object {
         @JvmStatic
@@ -555,5 +562,35 @@ class InformationModelContractTest(
                 jsonPath("$[?(@.catalogId == '$CATALOG_ID')].counts.${INFORMATION_MODEL.key}") { value(hasItem(1)) }
                 jsonPath("$[?(@.catalogId == '$OTHER_CATALOG_ID')].counts.${INFORMATION_MODEL.key}") { value(hasItem(1)) }
             }
+    }
+
+    @Test
+    fun `registering and patching a model records its history under the token's user`() {
+        val id = createModel().substringAfterLast("/")
+        mockMvc
+            .patch("/catalogs/$CATALOG_ID/information-models/$id") {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content =
+                    """[{"op":"replace","path":"/content/title/nb","value":"Oppdatert"},{"op":"replace","path":"/version/number","value":"0.2.0"}]"""
+            }.andExpect { status { isOk() } }
+
+        val history = historyStore.page(INFORMATION_MODEL, CATALOG_ID, id, page = 0, size = 10, direction = SortDirection.ASC).hits
+
+        assertEquals(
+            listOf(
+                setOf(
+                    JsonPatchOperation(OpEnum.ADD, "/version/number", "0.1.0"),
+                    JsonPatchOperation(OpEnum.ADD, "/content/title", mapOf("nb" to "Modell")),
+                    JsonPatchOperation(OpEnum.ADD, "/content/description", mapOf("nb" to "Modellbeskrivelse")),
+                ),
+                setOf(
+                    JsonPatchOperation(OpEnum.REPLACE, "/version/number", "0.2.0"),
+                    JsonPatchOperation(OpEnum.REPLACE, "/content/title/nb", "Oppdatert"),
+                ),
+            ),
+            history.map { it.operations.toSet() },
+        )
+        assertTrue(history.all { it.person == HistoryPerson("1924782563", null, "TEST USER") })
     }
 }

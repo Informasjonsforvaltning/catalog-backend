@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.core.service
 
+import no.fdk.catalogbackend.core.history.ResourceHistoryRecorder
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
@@ -10,20 +11,19 @@ import no.fdk.catalogbackend.exception.BadRequestException
 import no.fdk.catalogbackend.exception.ConflictException
 import no.fdk.catalogbackend.exception.NotFoundException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-/**
- * CRUD for any resource type, working in resource identities, their versions and opaque `jsonb` payloads.
- * Every change also queues the resource for the search index, in the same transaction.
- */
+/** CRUD for any resource type, working in resource identities, their versions and opaque `jsonb` payloads. */
 @Service
 class CatalogResourceService(
     private val registry: ResourceRegistry,
     private val resourceUriService: ResourceUriService,
     private val searchIndexQueue: SearchIndexQueue,
+    private val history: ResourceHistoryRecorder,
 ) {
     /** Every resource in a catalog, each with its current version. */
     @Transactional(readOnly = true)
@@ -55,15 +55,21 @@ class CatalogResourceService(
     /** The resource with one of its versions. */
     @Transactional(readOnly = true)
     fun findVersion(resourceType: ResourceType, catalogId: String, id: String, versionId: String): VersionedResource =
-        requireVersion(resourceType, catalogId, id, versionId)
+        requireVersion(resourceType, findById(resourceType, catalogId, id), versionId)
 
     /** Lookup shared by read and write paths, so a write never runs through the read-only [findVersion]. */
-    private fun requireVersion(resourceType: ResourceType, catalogId: String, id: String, versionId: String): VersionedResource {
-        val resource = findById(resourceType, catalogId, id)
-        val version = registry.versionStore(resourceType).findVersion(catalogId, versionId)?.takeIf { it.resourceId == resource.id }
-            ?: throw NotFoundException("No version $versionId of resource $id in catalog $catalogId")
+    private fun requireVersion(resourceType: ResourceType, resource: CatalogResourceEntity, versionId: String): VersionedResource {
+        val version = registry.versionStore(resourceType).findVersion(resource.catalogId, versionId)
+            ?.takeIf { it.resourceId == resource.id }
+            ?: throw NotFoundException("No version $versionId of resource ${resource.id} in catalog ${resource.catalogId}")
         return VersionedResource(resource, version)
     }
+
+    /** Every change takes this first, so changes to one resource run in turn and each history entry starts where the last ended. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun lockForChange(resourceType: ResourceType, catalogId: String, id: String): CatalogResourceEntity =
+        registry.store(resourceType).findByIdForUpdate(catalogId, id)
+            ?: throw NotFoundException("No $resourceType with id $id in catalog $catalogId")
 
     fun currentVersion(resourceType: ResourceType, resource: CatalogResourceEntity): ResourceVersionEntity =
         registry.versionStore(resourceType).findCurrentVersion(resource.id) ?: missingVersion(resource)
@@ -93,29 +99,29 @@ class CatalogResourceService(
             this.data = payload
         }
 
+        val savedVersion = versionStore.save(firstVersion)
+        history.record(resourceType, savedResource, null, history.snapshot(resourceType, savedVersion), now)
         searchIndexQueue.enqueue(resourceType, catalogId, savedResource.id)
-        return VersionedResource(savedResource, versionStore.save(firstVersion))
+        return VersionedResource(savedResource, savedVersion)
     }
 
-    /** Replaces the content of the current version, and its version number when [version] is given. */
+    /** Replaces the content of the current version, and its version number when the change gives one. */
     @Transactional
-    fun update(
-        resourceType: ResourceType,
-        catalogId: String,
-        id: String,
-        payload: Map<String, Any?>,
-        version: SemVer? = null,
-    ): VersionedResource {
+    fun update(resourceType: ResourceType, catalogId: String, id: String, change: (VersionedResource) -> VersionChange): VersionedResource {
+        val resource = lockForChange(resourceType, catalogId, id)
         val now = now()
-        val resource = findById(resourceType, catalogId, id).apply { lastModified = now }
         val current = currentVersion(resourceType, resource)
+        val before = history.snapshot(resourceType, current)
+        val (payload, version) = change(VersionedResource(resource, current))
         if (version != null && version != current.version) {
             requireRenumberable(resourceType, current, version)
             current.version = version
         }
         current.data = payload
         current.lastModified = now
+        resource.lastModified = now
 
+        history.record(resourceType, resource, before, history.snapshot(resourceType, current), now)
         searchIndexQueue.enqueue(resourceType, catalogId, id)
         return VersionedResource(
             registry.store(resourceType).save(resource),
@@ -126,11 +132,12 @@ class CatalogResourceService(
     /** Deletes the resource; its versions go with it (`ON DELETE CASCADE`). */
     @Transactional
     fun delete(resourceType: ResourceType, catalogId: String, id: String) {
-        val resource = findById(resourceType, catalogId, id)
+        val resource = lockForChange(resourceType, catalogId, id)
         if (registry.versionStore(resourceType).hasArchived(resource.id)) {
             throw BadRequestException("Resource $id in catalog $catalogId has archived versions and cannot be deleted")
         }
         registry.store(resourceType).delete(resource)
+        history.deleteAll(resourceType, resource)
         searchIndexQueue.enqueue(resourceType, catalogId, id)
     }
 
@@ -138,8 +145,9 @@ class CatalogResourceService(
     @Transactional
     fun archive(resourceType: ResourceType, catalogId: String, id: String): VersionedResource {
         requireArchiving(resourceType)
+        val resource = lockForChange(resourceType, catalogId, id)
         val now = now()
-        val resource = findById(resourceType, catalogId, id).apply { lastModified = now }
+        resource.lastModified = now
         val current = currentVersion(resourceType, resource)
         if (current.archived) {
             throw BadRequestException("Version ${current.version} of resource $id in catalog $catalogId is already archived")
@@ -161,8 +169,9 @@ class CatalogResourceService(
     @Transactional
     fun createVersion(resourceType: ResourceType, catalogId: String, id: String): VersionedResource {
         requireArchiving(resourceType)
+        val resource = lockForChange(resourceType, catalogId, id)
         val now = now()
-        val resource = findById(resourceType, catalogId, id).apply { lastModified = now }
+        resource.lastModified = now
         val current = currentVersion(resourceType, resource)
         if (!current.archived) {
             throw ConflictException("Resource $id in catalog $catalogId already has an open version ${current.version}")
@@ -178,6 +187,7 @@ class CatalogResourceService(
             this.data = current.data?.toMap()
         }
 
+        history.record(resourceType, resource, history.snapshot(resourceType, current), history.snapshot(resourceType, next), now)
         searchIndexQueue.enqueue(resourceType, catalogId, id)
         return VersionedResource(
             registry.store(resourceType).save(resource),
@@ -192,19 +202,22 @@ class CatalogResourceService(
     @Transactional
     fun deleteVersion(resourceType: ResourceType, catalogId: String, id: String, versionId: String) {
         val versionStore = registry.versionStore(resourceType)
-        val (resource, version) = requireVersion(resourceType, catalogId, id, versionId)
+        val (resource, version) = requireVersion(resourceType, lockForChange(resourceType, catalogId, id), versionId)
         when {
             version.archived -> throw BadRequestException("Version ${version.version} is archived and cannot be deleted")
-
             version.published -> throw BadRequestException("Version ${version.version} has been published and cannot be deleted")
-
-            versionStore.findVersions(resource.id).size == 1 ->
-                throw BadRequestException("Version ${version.version} is the only version of resource $id, delete the resource instead")
+        }
+        val remaining = versionStore.findVersions(resource.id).filter { it.id != version.id }
+        if (remaining.isEmpty()) {
+            throw BadRequestException("Version ${version.version} is the only version of resource $id, delete the resource instead")
         }
 
+        val before = history.snapshot(resourceType, version)
+        val now = now()
         versionStore.delete(version)
-        resource.lastModified = now()
+        resource.lastModified = now
         registry.store(resourceType).save(resource)
+        history.record(resourceType, resource, before, history.snapshot(resourceType, remaining.maxBy { it.version }), now)
         searchIndexQueue.enqueue(resourceType, catalogId, id)
     }
 
