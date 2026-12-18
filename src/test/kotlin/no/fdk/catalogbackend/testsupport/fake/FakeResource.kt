@@ -2,6 +2,7 @@ package no.fdk.catalogbackend.testsupport.fake
 
 import jakarta.persistence.Entity
 import jakarta.persistence.Table
+import no.fdk.catalogbackend.core.model.LocalizedStrings
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.CatalogResourceRepository
@@ -9,10 +10,14 @@ import no.fdk.catalogbackend.core.persistence.JpaResourceStore
 import no.fdk.catalogbackend.core.persistence.JpaResourceVersionStore
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.persistence.ResourceVersionRepository
+import no.fdk.catalogbackend.core.search.SearchMappings.keyword
+import no.fdk.catalogbackend.core.search.SearchMappings.localizedText
 import no.fdk.catalogbackend.core.service.ResourceUriService
 import no.fdk.catalogbackend.core.spi.ResourceMapper
 import no.fdk.catalogbackend.core.spi.ResourceRdfWriter
+import no.fdk.catalogbackend.core.spi.ResourceSearchDefinition
 import no.fdk.catalogbackend.core.spi.ResourceTypeMetadata
+import no.fdk.catalogbackend.core.spi.SearchTextField
 import org.apache.jena.rdf.model.Model
 import org.apache.jena.rdf.model.ResourceFactory
 import org.apache.jena.vocabulary.DCAT
@@ -104,6 +109,31 @@ abstract class FakeRdfWriter(override val resourceType: ResourceType, private va
 @Component
 class FakeResourceRdfWriter(resourceUriService: ResourceUriService) : FakeRdfWriter(FAKE_RESOURCE, resourceUriService)
 
+abstract class FakeSearchDefinition(override val resourceType: ResourceType) : ResourceSearchDefinition {
+    override val contentMapping: Map<String, Any> = mapOf(
+        "title" to localizedText(),
+        "description" to localizedText(),
+        "exactTitle" to keyword(),
+    )
+
+    override fun content(payload: Map<String, Any?>?): Map<String, Any?> = mapOf(
+        "title" to (payload?.get("title") as String?)?.let { mapOf("nb" to it) },
+        "description" to (payload?.get("description") as String?)?.let { mapOf("nb" to it) },
+        "exactTitle" to payload?.get("title"),
+    ).filterValues { it != null }
+
+    override fun label(payload: Map<String, Any?>?): LocalizedStrings? = (payload?.get("title") as String?)?.let {
+        LocalizedStrings(nb = it)
+    }
+
+    override val textFields = listOf(SearchTextField("title", phraseBoost = 30f, prefixBoost = 15f), SearchTextField("description"))
+
+    override val filters = mapOf("title" to "exactTitle")
+}
+
+@Component
+class FakeResourceSearchDefinition : FakeSearchDefinition(FAKE_RESOURCE)
+
 /**
  * A second test-only type that is archivable.
  */
@@ -153,3 +183,6 @@ class ArchivingFakeResourceMapper : FakeMapper(ARCHIVING_FAKE_RESOURCE, setOf("/
 
 @Component
 class ArchivingFakeResourceRdfWriter(resourceUriService: ResourceUriService) : FakeRdfWriter(ARCHIVING_FAKE_RESOURCE, resourceUriService)
+
+@Component
+class ArchivingFakeResourceSearchDefinition : FakeSearchDefinition(ARCHIVING_FAKE_RESOURCE)

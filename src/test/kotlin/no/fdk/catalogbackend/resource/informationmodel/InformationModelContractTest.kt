@@ -2,6 +2,7 @@ package no.fdk.catalogbackend.resource.informationmodel
 
 import com.jayway.jsonpath.JsonPath
 import no.fdk.catalogbackend.config.ApplicationProperties
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.jwt.Access
 import no.fdk.catalogbackend.testsupport.jwt.CATALOG_ID
@@ -35,7 +36,7 @@ import kotlin.test.assertTrue
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class InformationModelContractTest(
     @param:Autowired val mockMvc: MockMvc,

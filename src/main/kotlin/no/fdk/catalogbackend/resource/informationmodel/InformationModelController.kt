@@ -5,6 +5,8 @@ import io.swagger.v3.oas.annotations.tags.Tag
 import jakarta.validation.Valid
 import no.fdk.catalogbackend.core.model.JsonPatchOperation
 import no.fdk.catalogbackend.core.model.ResourceVersionInfo
+import no.fdk.catalogbackend.core.model.SearchRequest
+import no.fdk.catalogbackend.core.model.Suggestion
 import no.fdk.catalogbackend.core.web.CatalogResourceOperations
 import no.fdk.catalogbackend.security.Authorities
 import org.springframework.http.MediaType
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @Tag(name = "Information models")
@@ -28,6 +31,30 @@ class InformationModelController(private val operations: CatalogResourceOperatio
     @GetMapping(produces = [MediaType.APPLICATION_JSON_VALUE])
     fun findAll(@PathVariable catalogId: String): ResponseEntity<List<InformationModelResponse>> =
         ResponseEntity.ok(operations.findAll(INFORMATION_MODEL, catalogId, mapper).map(::InformationModelResponse))
+
+    @Operation(
+        summary = "Search the information models of a catalog",
+        description = "Free text over title and description. Filters: `published` (true or false) and `status` (status URIs). " +
+            "Matching and totals follow the search index, which can lag a change by a moment; hits are read from the database.",
+    )
+    @PreAuthorize(Authorities.READ)
+    @PostMapping("/search", consumes = [MediaType.APPLICATION_JSON_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun search(@PathVariable catalogId: String, @RequestBody search: SearchRequest): ResponseEntity<InformationModelSearchPage> =
+        ResponseEntity.ok(
+            InformationModelSearchPage(operations.search(INFORMATION_MODEL, catalogId, search, mapper).map(::InformationModelResponse)),
+        )
+
+    @Operation(
+        summary = "Suggest information models whose title starts with what was typed",
+        description = "Up to 10, best first, straight from the search index, which can lag a change by a moment.",
+    )
+    @PreAuthorize(Authorities.READ)
+    @GetMapping("/suggestions", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun suggest(
+        @PathVariable catalogId: String,
+        @RequestParam q: String,
+        @RequestParam(required = false) published: Boolean?,
+    ): ResponseEntity<List<Suggestion>> = ResponseEntity.ok(operations.suggest(INFORMATION_MODEL, catalogId, q, published))
 
     @Operation(summary = "Get an information model by id")
     @PreAuthorize(Authorities.READ)

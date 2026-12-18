@@ -7,11 +7,12 @@ Guidance for humans and AI agents working in this repository.
 - Kotlin / Java / Spring Boot / Maven (`finalName=app`)
 - PostgreSQL + JPA + Flyway (`ddl-auto: validate` in every profile)
 - Jena for RDF; springdoc for OpenAPI (no hand-maintained `specification.yaml`)
+- Elasticsearch 9.5 for search (Boot's client)
 - Tests: JUnit `@Tag("unit")` → Surefire, `@Tag("integration")` → Failsafe; JaCoCo merges to `./target/site/jacoco/jacoco.xml`
 
 ```bash
 mvn spring-boot:run
-mvn clean verify          # ktlint + unit + integration (Testcontainers Postgres)
+mvn clean verify          # ktlint + unit + integration (Testcontainers Postgres + Elasticsearch)
 mvn ktlint:format
 ```
 
@@ -23,7 +24,7 @@ JWT claim `authorities` (comma-delimited, no prefix). SpEL constants live in `se
 
 | Authority | Meaning |
 |---|---|
-| `system:root:admin` | Platform admin (sees all catalogs on `/catalogs/count`) |
+| `system:root:admin` | Platform admin (sees all catalogs on `/catalogs/count`; `POST /search/reindex`) |
 | `organization:{catalogId}:admin` | Org admin for that catalog |
 | `organization:{catalogId}:write` | Create / patch / delete / publish / unpublish |
 | `organization:{catalogId}:read` | Read JSON APIs for that catalog |
@@ -39,7 +40,7 @@ no.fdk.catalogbackend
 ├── config/ security/ exception/     # cross-cutting
 ├── core/                            # mechanism only — never names a concrete type or table
 │   ├── model/ spi/ persistence/ service/
-│   ├── publication/ rdf/ web/
+│   ├── publication/ rdf/ search/ web/
 └── resource/<type>/                 # one self-contained package per resource type
 ```
 
@@ -47,7 +48,7 @@ no.fdk.catalogbackend
 
 - `core..` must not depend on `resource..`
 - Resource types must not depend on each other
-- Only `resource..` may declare `@Entity` / `@Table`
+- Only `resource..` may declare `@Entity` / `@Table` (core's tables, `search_index_outbox` and `search_index_rebuild_lease`, are plain JDBC)
 - Controllers live in `core.web` or `resource..`
 - Core reaches storage through `ResourceStore` / `ResourceVersionStore`, never `*Repository`
 
@@ -55,7 +56,7 @@ Core owns CRUD/patch/publish/RDF *pipelines*. Features own meaning: domain field
 
 `ResourceType` is a value class (`ResourceType("INFORMATION_MODEL")`), declared as a constant in the feature package — **not** an enum in core. Adding a type requires **zero core edits**.
 
-Startup: `ResourceRegistry` fails fast if a type is missing store / version store / metadata / mapper / RDF writer, or if two types claim the same `pathSegment`.
+Startup: `ResourceRegistry` fails fast if a type is missing store / version store / metadata / mapper / RDF writer / search definition, or if two types claim the same `pathSegment`; `SearchDefinitionValidator` fails it if a search definition names unmapped or wrongly typed paths.
 
 ## Canonical tables: identity + versions
 
@@ -158,9 +159,10 @@ Checklist — one package, one migration (two tables), zero core edits:
 5. Implement beans:
    - `ResourceTypeMetadata` — `pathSegment`, `dataSourceType`, `harvestDataType`, and `archivable` when versions should be frozen (today: on publish, or on request)
    - `ResourceMapper<Values>` — `valuesClass` and version jsonb payload ↔ `Values` (content only; core builds the rest of the response); `mutableAfterArchivePaths` (`/content/...`) for an archivable type
-   - `XResponse` / `XRegistration` concrete subclasses of `ResourceResponse` / `ResourceRegistration` for OpenAPI (see JSON shape)
+   - `XResponse` / `XRegistration` / `XSearchPage` concrete subclasses of `ResourceResponse` / `ResourceRegistration` / `SearchPage` for OpenAPI (see JSON shape)
    - `ResourceRdfWriter` — write a version's content into a Jena `Model` under the resource's stored `uri`, whichever version it is (URI resources, not blank nodes, for catalog and resource)
-6. Thin `@RestController` under `/catalogs/{catalogId}/{pathSegment}` that delegates to `CatalogResourceOperations` (CRUD + publish/unpublish + `GET /{id}/versions[/{versionId}]`; `POST /{id}/archive`, `POST /{id}/versions` and `DELETE /{id}/versions/{versionId}` for an archivable type). Do **not** extend a Spring MVC base class for `@PreAuthorize` — use delegation.
+   - `ResourceSearchDefinition` — `contentMapping` (built with `SearchMappings`), `content(payload)`, `label(payload)`, `textFields` (each a `localizedText()` path, with phrase and prefix boosts) and named `filters` (`keyword()` / `bool()` paths). See Search.
+6. Thin `@RestController` under `/catalogs/{catalogId}/{pathSegment}` that delegates to `CatalogResourceOperations` (CRUD + publish/unpublish + `GET /{id}/versions[/{versionId}]` + `POST /search` + `GET /suggestions`; `POST /{id}/archive`, `POST /{id}/versions` and `DELETE /{id}/versions/{versionId}` for an archivable type). Do **not** extend a Spring MVC base class for `@PreAuthorize` — use delegation.
 7. Golden RDF fixtures under `src/test/resources` and isomorphism tests; contract/auth tests as needed.
 8. Run `mvn clean verify`. If a contribution is missing, `ResourceRegistry` fails at context startup.
 
@@ -177,6 +179,18 @@ Every graph identifies the resource by the `uri` stored on its identity row: all
 
 Minted identifier IRIs use `application.resourceIdentifierHost` plus the type's `pathSegment` — not the `/graphs` API base.
 
+## Search
+
+One Elasticsearch document per resource, holding its current version. Core builds the document around the type's `content` (`SearchDocumentFactory`) and owns every query; the type only supplies its `ResourceSearchDefinition`.
+
+- **Index:** clients only use the alias `{application.search.indexPrefix}-{pathSegment}` (prefix from env `SEARCH_INDEX_PREFIX`, default `catalog-backend`; give environments that share a cluster different prefixes). It points at one physical index `{alias}-{hash}-{millis}`, where the hash covers settings, mappings and `SearchIndexLayout.LAYOUT_VERSION`. Each physical index has its own write alias `{index}-write`. Mappings are `dynamic: strict`.
+- **Rebuild** (`SearchIndexManager.rebuild`): fills a new index from Postgres, swaps the alias atomically, deletes every other index of the type. A failed rebuild deletes its new index unless the alias may already point at it. Runs on `POST /search/reindex[?type={pathSegment}]` (root admin, background, 202 with the types started; a type whose lease another instance holds is skipped, and 409 when every requested type is). A lease row in `search_index_rebuild_lease` (renewed after every page; a rebuild that loses it aborts without moving the alias) lets one instance rebuild a type at a time, and works behind a transaction-mode pooler. Bump `LAYOUT_VERSION` when changing what core puts around settings and mappings.
+- **Startup and after** (`SearchIndexInitializer`, scheduled every `application.search.initializer.delay`): only creates the index of a type that has none, so a lost index is recreated on the next tick. An index of another hash is left in place with a warning (once per index), so instances of different versions never undo each other's index. A change to settings or mappings therefore ships with a `POST /search/reindex?type=` after the deploy; until then writes the old mapping rejects fail and retry in the outbox.
+- **Outbox:** every mutating service method calls `SearchIndexQueue.enqueue` inside its transaction (it is `MANDATORY`); a new mutating method must too. `SearchIndexWorker` (scheduled; `application.search.worker.enabled`) claims rows with a lease, writes the current state, or a delete, to every write alias of the type with `require_alias`, and retries per row with backoff. Documents carry an external version from `search_index_version_seq`, taken after the claim and before the state is read (per page in a rebuild), so the write of the latest committed state always wins whatever the instances' clocks say.
+- **Routes** (`READ`): `POST /catalogs/{catalogId}/{pathSegment}/search` with `{query, filters, sort, page, size}` returns `SearchPage` (`hits` + `page`); ES returns ids and hits are loaded from Postgres, so each equals `GET /{id}`. `size` ≤ 100, first 10 000 hits only. Filters: core's `published` on every type, plus the definition's own; unknown ones are a 400, and so is a value of the wrong type (a `bool()` path takes true or false, a `keyword()` path a string or a list of strings). `GET .../suggestions?q=&published=` returns up to 10 `Suggestion`s straight from the index's `label`. Filters, totals and suggestions follow the index, which lags Postgres by the outbox delay: a hit can briefly contradict its filter, a page can hold fewer than `size` hits, and a suggestion can name a resource just changed or deleted (documented in the OpenAPI texts; not re-checked). A failing Elasticsearch is a 503.
+- Elasticsearch health is excluded from `/ready`: the outbox absorbs an outage. Metrics: `search.outbox.size`, `search.outbox.oldest.age` (from a row's first change; queueing it again keeps that and its failure count), and `search.outbox.failing` (rows that failed `application.search.worker.failingAfter` times or more, default 5; a row reaching it is logged as an error). Failing rows keep retrying at most every 5 minutes.
+- **Tests:** every integration test imports `ElasticsearchTestcontainer` (one container per JVM, and it creates the indices when the context is ready; never close a context, e.g. `@DirtiesContext`, or the container stops). Tests drain the outbox themselves (`worker.drain()`, then refresh the alias). All contexts share the index and the token's catalog, so search tests tag their resources with a random word and clean up committed rows.
+
 ## Conventions
 
 - JSON Patch addresses the response shape and is an allow-list: an open version accepts `/content/**` and `/version/number`; an archived one only the mapper's `mutableAfterArchivePaths`. Everything else is a 400.
@@ -187,6 +201,6 @@ Minted identifier IRIs use `application.resourceIdentifierHost` plus the type's 
 ## Deferred (do not invent here)
 
 - catalog-history-service integration
-- Pagination (siblings return `List<T>`; add in `ResourceStore` / service / operations when datasets migrate)
+- Pagination of `findAll` (siblings return `List<T>`; search is paged, add it in `ResourceStore` / service / operations when datasets migrate)
 - RDF import
 - Cross-type feeds beyond `/catalogs/count`

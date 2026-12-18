@@ -4,6 +4,7 @@ import jakarta.persistence.EntityManager
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.exception.NotFoundException
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
 import no.fdk.catalogbackend.testsupport.fake.FakeResourceEntity
@@ -24,7 +25,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class CatalogResourceServiceTest(
     @param:Autowired val service: CatalogResourceService,

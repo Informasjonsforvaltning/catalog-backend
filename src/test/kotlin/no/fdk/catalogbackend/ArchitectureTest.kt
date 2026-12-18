@@ -66,6 +66,18 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `the resource type contract does not depend on search`() {
+        noClasses()
+            .that()
+            .resideInAPackage("..core.spi..")
+            .should()
+            .dependOnClassesThat()
+            .resideInAPackage("..core.search..")
+            .because("search builds on the registry, so the registry depending on search would make a cycle")
+            .check(productionClasses)
+    }
+
+    @Test
     fun `persistence is reached through the store port`() {
         noClasses()
             .that()

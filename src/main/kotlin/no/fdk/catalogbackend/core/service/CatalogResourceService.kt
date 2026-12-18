@@ -4,6 +4,7 @@ import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
+import no.fdk.catalogbackend.core.search.SearchIndexQueue
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
 import no.fdk.catalogbackend.exception.BadRequestException
 import no.fdk.catalogbackend.exception.ConflictException
@@ -16,9 +17,14 @@ import java.util.UUID
 
 /**
  * CRUD for any resource type, working in resource identities, their versions and opaque `jsonb` payloads.
+ * Every change also queues the resource for the search index, in the same transaction.
  */
 @Service
-class CatalogResourceService(private val registry: ResourceRegistry, private val resourceUriService: ResourceUriService) {
+class CatalogResourceService(
+    private val registry: ResourceRegistry,
+    private val resourceUriService: ResourceUriService,
+    private val searchIndexQueue: SearchIndexQueue,
+) {
     /** Every resource in a catalog, each with its current version. */
     @Transactional(readOnly = true)
     fun findAll(resourceType: ResourceType, catalogId: String): List<VersionedResource> {
@@ -87,6 +93,7 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
             this.data = payload
         }
 
+        searchIndexQueue.enqueue(resourceType, catalogId, savedResource.id)
         return VersionedResource(savedResource, versionStore.save(firstVersion))
     }
 
@@ -109,6 +116,7 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
         current.data = payload
         current.lastModified = now
 
+        searchIndexQueue.enqueue(resourceType, catalogId, id)
         return VersionedResource(
             registry.store(resourceType).save(resource),
             registry.versionStore(resourceType).save(current),
@@ -123,6 +131,7 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
             throw BadRequestException("Resource $id in catalog $catalogId has archived versions and cannot be deleted")
         }
         registry.store(resourceType).delete(resource)
+        searchIndexQueue.enqueue(resourceType, catalogId, id)
     }
 
     /** Archives the current version without publishing it. */
@@ -138,6 +147,7 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
         current.archived = true
         current.lastModified = now
 
+        searchIndexQueue.enqueue(resourceType, catalogId, id)
         return VersionedResource(
             registry.store(resourceType).save(resource),
             registry.versionStore(resourceType).save(current),
@@ -168,6 +178,7 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
             this.data = current.data?.toMap()
         }
 
+        searchIndexQueue.enqueue(resourceType, catalogId, id)
         return VersionedResource(
             registry.store(resourceType).save(resource),
             registry.versionStore(resourceType).save(next),
@@ -194,6 +205,7 @@ class CatalogResourceService(private val registry: ResourceRegistry, private val
         versionStore.delete(version)
         resource.lastModified = now()
         registry.store(resourceType).save(resource)
+        searchIndexQueue.enqueue(resourceType, catalogId, id)
     }
 
     /**

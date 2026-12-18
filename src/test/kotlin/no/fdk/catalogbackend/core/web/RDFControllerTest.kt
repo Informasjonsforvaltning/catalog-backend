@@ -6,6 +6,7 @@ import no.fdk.catalogbackend.resource.informationmodel.InformationModelEntity
 import no.fdk.catalogbackend.resource.informationmodel.InformationModelRepository
 import no.fdk.catalogbackend.resource.informationmodel.InformationModelVersionEntity
 import no.fdk.catalogbackend.resource.informationmodel.InformationModelVersionRepository
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.checkIfIsomorphicAndPrintDiff
 import no.fdk.catalogbackend.testsupport.jwt.Access
@@ -42,7 +43,7 @@ import kotlin.test.assertTrue
 @ActiveProfiles("test")
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class RDFControllerTest(
     @param:Autowired val mockMvc: MockMvc,

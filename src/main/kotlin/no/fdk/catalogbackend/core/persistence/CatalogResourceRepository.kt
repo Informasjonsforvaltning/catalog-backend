@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.core.persistence
 
+import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.NoRepositoryBean
@@ -22,6 +23,10 @@ interface CatalogResourceRepository<T : CatalogResourceEntity> : JpaRepository<T
     fun findByIdAndPublishedIsTrue(id: String): T?
 
     fun existsByCatalogIdAndPublishedIsTrue(catalogId: String): Boolean
+
+    fun findAllByOrderByIdAsc(limit: Limit): List<T>
+
+    fun findAllByIdGreaterThanOrderByIdAsc(id: String, limit: Limit): List<T>
 
     @Query("SELECT e.catalogId AS catalogId, COUNT(e) AS total FROM #{#entityName} e GROUP BY e.catalogId")
     fun countsPerCatalog(): List<CatalogIdCount>

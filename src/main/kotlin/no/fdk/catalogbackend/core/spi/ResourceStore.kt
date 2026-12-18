@@ -24,6 +24,12 @@ interface ResourceStore {
 
     fun findPublishedById(id: String): CatalogResourceEntity?
 
+    /** The resources among [ids] that exist, in any catalog. */
+    fun findAllById(ids: Collection<String>): List<CatalogResourceEntity>
+
+    /** Up to [size] resources of the type with an id after [afterId], by id. */
+    fun findPageAfter(afterId: String?, size: Int): List<CatalogResourceEntity>
+
     fun save(entity: CatalogResourceEntity): CatalogResourceEntity
 
     fun delete(entity: CatalogResourceEntity)

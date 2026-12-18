@@ -5,6 +5,9 @@ import no.fdk.catalogbackend.core.model.JsonPatchOperation
 import no.fdk.catalogbackend.core.model.ResourceRegistration
 import no.fdk.catalogbackend.core.model.ResourceResponse
 import no.fdk.catalogbackend.core.model.ResourceVersionInfo
+import no.fdk.catalogbackend.core.model.SearchPage
+import no.fdk.catalogbackend.core.model.SearchRequest
+import no.fdk.catalogbackend.core.model.Suggestion
 import no.fdk.catalogbackend.core.web.CatalogResourceOperations
 import no.fdk.catalogbackend.security.Authorities
 import org.springframework.http.MediaType
@@ -17,6 +20,7 @@ import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 /**
@@ -29,6 +33,22 @@ class FakeResourceController(private val operations: CatalogResourceOperations, 
     @GetMapping(produces = [MediaType.APPLICATION_JSON_VALUE])
     fun findAll(@PathVariable catalogId: String): ResponseEntity<List<ResourceResponse<FakeValues>>> =
         ResponseEntity.ok(operations.findAll(FAKE_RESOURCE, catalogId, mapper))
+
+    @PreAuthorize(Authorities.READ)
+    @PostMapping("/search", consumes = [MediaType.APPLICATION_JSON_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun search(
+        @PathVariable catalogId: String,
+        @RequestBody search: SearchRequest,
+    ): ResponseEntity<SearchPage<ResourceResponse<FakeValues>>> =
+        ResponseEntity.ok(operations.search(FAKE_RESOURCE, catalogId, search, mapper))
+
+    @PreAuthorize(Authorities.READ)
+    @GetMapping("/suggestions", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun suggest(
+        @PathVariable catalogId: String,
+        @RequestParam q: String,
+        @RequestParam(required = false) published: Boolean?,
+    ): ResponseEntity<List<Suggestion>> = ResponseEntity.ok(operations.suggest(FAKE_RESOURCE, catalogId, q, published))
 
     @PreAuthorize(Authorities.READ)
     @GetMapping("/{id}", produces = [MediaType.APPLICATION_JSON_VALUE])

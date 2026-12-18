@@ -1,14 +1,19 @@
 package no.fdk.catalogbackend.core.web
 
 import no.fdk.catalogbackend.core.model.JsonPatchOperation
+import no.fdk.catalogbackend.core.model.PageMeta
 import no.fdk.catalogbackend.core.model.ResourceRegistration
 import no.fdk.catalogbackend.core.model.ResourceResponse
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.model.ResourceVersionInfo
+import no.fdk.catalogbackend.core.model.SearchPage
+import no.fdk.catalogbackend.core.model.SearchRequest
 import no.fdk.catalogbackend.core.model.SemVer
+import no.fdk.catalogbackend.core.model.Suggestion
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.publication.PublicationService
+import no.fdk.catalogbackend.core.search.SearchService
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.core.service.JsonPatchService
 import no.fdk.catalogbackend.core.service.VersionedResource
@@ -26,12 +31,34 @@ class CatalogResourceOperations(
     private val service: CatalogResourceService,
     private val patchService: JsonPatchService,
     private val publicationService: PublicationService,
+    private val searchService: SearchService,
 ) {
     fun <V : Any> findAll(resourceType: ResourceType, catalogId: String, mapper: ResourceMapper<V>): List<ResourceResponse<V>> =
         service.findAll(resourceType, catalogId).map { it.toResponse(mapper) }
 
     fun <V : Any> findById(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
         service.findCurrent(resourceType, catalogId, id).toResponse(mapper)
+
+    fun <V : Any> search(
+        resourceType: ResourceType,
+        catalogId: String,
+        search: SearchRequest,
+        mapper: ResourceMapper<V>,
+    ): SearchPage<ResourceResponse<V>> {
+        val (resources, total) = searchService.search(resourceType, catalogId, search)
+        return SearchPage(
+            hits = resources.map { it.toResponse(mapper) },
+            page = PageMeta(
+                number = search.page,
+                size = search.size,
+                totalElements = total,
+                totalPages = (total + search.size - 1) / search.size,
+            ),
+        )
+    }
+
+    fun suggest(resourceType: ResourceType, catalogId: String, query: String, published: Boolean?): List<Suggestion> =
+        searchService.suggest(resourceType, catalogId, query, published)
 
     /** Every version of a resource, highest version first, without content. */
     fun listVersions(resourceType: ResourceType, catalogId: String, id: String): List<ResourceVersionInfo> {

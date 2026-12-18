@@ -3,6 +3,7 @@ package no.fdk.catalogbackend.core.persistence
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceException
 import no.fdk.catalogbackend.core.spi.ResourceRegistry
+import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
 import no.fdk.catalogbackend.testsupport.fake.FakeResourceEntity
@@ -23,7 +24,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
-@Import(PostgresTestcontainer::class)
+@Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 @Transactional
 class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry, @param:Autowired val entityManager: EntityManager) {
     private val store = { registry.store(FAKE_RESOURCE) }
@@ -79,6 +80,20 @@ class JpaResourceStoreTest(@param:Autowired val registry: ResourceRegistry, @par
             entityManager.flush()
         }
         assertTrue(generateSequence<Throwable>(exception) { it.cause }.any { "fk_fake_resource_versions_resource" in it.message.orEmpty() })
+    }
+
+    @Test
+    fun `paging by id skips nothing when a row of an earlier page is deleted`() {
+        listOf("keyset-a", "keyset-b", "keyset-c").forEach { persist(it) }
+        entityManager.flush()
+
+        val first = store().findPageAfter("keyset-", 2)
+        assertEquals(listOf("keyset-a", "keyset-b"), first.map { it.id })
+        store().delete(first.first())
+        entityManager.flush()
+
+        val second = store().findPageAfter(first.last().id, 2).filter { it.id.startsWith("keyset-") }
+        assertEquals(listOf("keyset-c"), second.map { it.id })
     }
 
     @Test

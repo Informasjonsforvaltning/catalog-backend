@@ -10,4 +10,6 @@ object Authorities {
     const val ADMIN = "hasAuthority('organization:' + #catalogId + ':admin')"
 
     const val ROOT_ADMIN = "system:root:admin"
+
+    const val IS_ROOT_ADMIN = "hasAuthority('$ROOT_ADMIN')"
 }
