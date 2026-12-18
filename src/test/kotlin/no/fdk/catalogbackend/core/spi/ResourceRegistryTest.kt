@@ -146,6 +146,22 @@ class ResourceRegistryTest {
     }
 
     @Test
+    fun `a type claiming the history path segment fails startup`() {
+        val exception = assertFailsWith<IllegalArgumentException> {
+            registry(
+                stores = listOf(store(typeA)),
+                versionStores = listOf(versionStore(typeA)),
+                metadata = listOf(metadata(typeA, "history")),
+                mappers = listOf(mapper(typeA)),
+                rdfWriters = listOf(rdfWriter(typeA)),
+                searchDefinitions = listOf(searchDefinition(typeA)),
+            )
+        }
+
+        assertEquals("Path segment history is reserved for the catalog history routes", exception.message)
+    }
+
+    @Test
     fun `an unregistered type is rejected at lookup`() {
         val registry = registry()
 

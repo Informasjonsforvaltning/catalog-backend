@@ -8,6 +8,7 @@ import no.fdk.catalogbackend.core.spi.ResourceRegistry
 import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
+import no.fdk.catalogbackend.testsupport.update
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.security.test.context.support.WithMockUser
 import org.springframework.test.context.ActiveProfiles
 import tools.jackson.databind.ObjectMapper
 import java.io.StringReader
@@ -28,6 +30,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
+@WithMockUser
 @Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 class SearchIndexWorkerTest(
     @param:Autowired val service: CatalogResourceService,

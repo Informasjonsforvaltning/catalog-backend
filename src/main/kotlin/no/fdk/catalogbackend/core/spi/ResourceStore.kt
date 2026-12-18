@@ -18,6 +18,9 @@ interface ResourceStore {
 
     fun findById(catalogId: String, id: String): CatalogResourceEntity?
 
+    /** Like [findById], locking the row until the transaction ends. */
+    fun findByIdForUpdate(catalogId: String, id: String): CatalogResourceEntity?
+
     fun findAllPublished(): List<CatalogResourceEntity>
 
     fun findAllPublished(catalogId: String): List<CatalogResourceEntity>

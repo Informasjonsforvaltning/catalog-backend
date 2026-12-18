@@ -21,6 +21,7 @@ import org.mockito.kotlin.whenever
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
+import org.springframework.security.test.context.support.WithMockUser
 import org.springframework.test.context.ActiveProfiles
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import java.io.IOException
@@ -32,6 +33,7 @@ import kotlin.test.assertTrue
 @Tag("integration")
 @ActiveProfiles("test")
 @SpringBootTest
+@WithMockUser
 @Import(PostgresTestcontainer::class, ElasticsearchTestcontainer::class)
 class SearchRebuildFailureTest(@param:Autowired val manager: SearchIndexManager, @param:Autowired val service: CatalogResourceService) {
     @MockitoSpyBean

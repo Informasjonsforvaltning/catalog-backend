@@ -6,6 +6,7 @@ import no.fdk.catalogbackend.core.publication.PublicationService
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.testsupport.ElasticsearchTestcontainer
 import no.fdk.catalogbackend.testsupport.PostgresTestcontainer
+import no.fdk.catalogbackend.testsupport.asUser
 import no.fdk.catalogbackend.testsupport.fake.FAKE_RESOURCE
 import no.fdk.catalogbackend.testsupport.jwt.Access
 import no.fdk.catalogbackend.testsupport.jwt.CATALOG_ID
@@ -13,6 +14,7 @@ import no.fdk.catalogbackend.testsupport.jwt.JwtToken
 import no.fdk.catalogbackend.testsupport.jwt.OTHER_CATALOG_ID
 import no.fdk.catalogbackend.testsupport.startMockServer
 import no.fdk.catalogbackend.testsupport.stopMockServer
+import no.fdk.catalogbackend.testsupport.update
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeAll
@@ -67,11 +69,12 @@ class SearchContractTest(
     fun deleteResources() {
         if (created.isNotEmpty()) {
             jdbcClient.sql("DELETE FROM fake_resources WHERE id IN (:ids)").param("ids", created).update()
+            jdbcClient.sql("DELETE FROM resource_history WHERE resource_id IN (:ids)").param("ids", created).update()
         }
     }
 
     private fun register(title: String, description: String? = null, catalogId: String = CATALOG_ID): String =
-        service.register(FAKE_RESOURCE, catalogId, mapOf("title" to title, "description" to description)).resource.id
+        asUser { service.register(FAKE_RESOURCE, catalogId, mapOf("title" to title, "description" to description)).resource.id }
             .also { created += it }
 
     private fun indexNow() {
@@ -156,7 +159,7 @@ class SearchContractTest(
     fun `filters on published and on the type's own fields`() {
         val published = register("$word published")
         val draft = register("$word draft")
-        publicationService.publish(FAKE_RESOURCE, CATALOG_ID, published)
+        asUser { publicationService.publish(FAKE_RESOURCE, CATALOG_ID, published) }
         indexNow()
 
         assertEquals(listOf(published), ids(hits("""{"query": "$word", "filters": {"published": true}}""")))
@@ -183,13 +186,13 @@ class SearchContractTest(
     fun `a change is found after the outbox is drained, and a deleted resource no longer is`() {
         val id = register("$word before")
         indexNow()
-        service.update(FAKE_RESOURCE, CATALOG_ID, id, mapOf("title" to "$word after"))
+        asUser { service.update(FAKE_RESOURCE, CATALOG_ID, id, mapOf("title" to "$word after")) }
         indexNow()
 
         assertEquals(listOf(id), ids(hits("""{"query": "$word after"}""")))
         assertTrue(ids(hits("""{"query": "$word before"}""")).isEmpty())
 
-        service.delete(FAKE_RESOURCE, CATALOG_ID, id)
+        asUser { service.delete(FAKE_RESOURCE, CATALOG_ID, id) }
         indexNow()
         assertTrue(ids(hits("""{"query": "$word"}""")).isEmpty())
     }
@@ -273,7 +276,7 @@ class SearchContractTest(
     fun `suggestions filter on published`() {
         val published = register("$word publisert")
         val draft = register("$word utkast")
-        publicationService.publish(FAKE_RESOURCE, CATALOG_ID, published)
+        asUser { publicationService.publish(FAKE_RESOURCE, CATALOG_ID, published) }
         indexNow()
 
         assertEquals(listOf(published), suggestions(word, published = true).map { it["id"] })

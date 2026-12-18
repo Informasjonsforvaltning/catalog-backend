@@ -37,6 +37,7 @@ open class SearchPage<T : Any>(
             "was indexed is left out, so a page can hold fewer than `size` hits",
     )
     val hits: List<T>,
+    @field:Schema(description = "Totals as counted by the search index, which can lag a change by a moment")
     val page: PageMeta,
 ) {
     constructor(other: SearchPage<T>) : this(other.hits, other.page)
@@ -48,7 +49,7 @@ data class PageMeta(
     @field:Schema(description = "Zero-based page number")
     val number: Int,
     val size: Int,
-    @field:Schema(description = "Hits across all pages, as counted by the search index, which can lag a change by a moment.")
+    @field:Schema(description = "Hits across all pages")
     val totalElements: Long,
     val totalPages: Long,
 )

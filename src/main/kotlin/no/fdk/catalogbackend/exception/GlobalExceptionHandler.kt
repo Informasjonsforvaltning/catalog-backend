@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.exception
 
+import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -23,6 +24,13 @@ class GlobalExceptionHandler {
     fun handleInternalServerErrorException(ex: InternalServerErrorException): ProblemDetail =
         ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, ex.message)
 
+    /** A 500 logged as an error, since a route that changes resources let an unauthenticated request through. */
+    @ExceptionHandler
+    fun handleUnidentifiedUserException(ex: UnidentifiedUserException): ProblemDetail {
+        logger.error(ex.message, ex)
+        return ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR, ex.message)
+    }
+
     @ExceptionHandler
     fun handleServiceUnavailableException(ex: ServiceUnavailableException): ProblemDetail =
         ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.message)
@@ -40,5 +48,9 @@ class GlobalExceptionHandler {
             .also { problemDetail.setProperty("errors", it) }
 
         return problemDetail
+    }
+
+    companion object {
+        private val logger = LoggerFactory.getLogger(GlobalExceptionHandler::class.java)
     }
 }
