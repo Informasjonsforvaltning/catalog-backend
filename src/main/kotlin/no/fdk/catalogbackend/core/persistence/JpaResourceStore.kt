@@ -24,6 +24,8 @@ abstract class JpaResourceStore<T : CatalogResourceEntity>(
 
     override fun findById(catalogId: String, id: String): CatalogResourceEntity? = repository.findByIdAndCatalogId(id, catalogId)
 
+    override fun findByIdForUpdate(catalogId: String, id: String): CatalogResourceEntity? = repository.findForUpdate(id, catalogId)
+
     override fun findAllPublished(): List<CatalogResourceEntity> = repository.findAllByPublishedIsTrue()
 
     override fun findAllPublished(catalogId: String): List<CatalogResourceEntity> =

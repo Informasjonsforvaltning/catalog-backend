@@ -1,5 +1,6 @@
 package no.fdk.catalogbackend.core.publication
 
+import no.fdk.catalogbackend.core.history.ResourceHistoryRecorder
 import no.fdk.catalogbackend.core.model.ResourceType
 import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.search.SearchIndexQueue
@@ -17,12 +18,13 @@ class PublicationService(
     private val registry: ResourceRegistry,
     private val eventPublisher: ApplicationEventPublisher,
     private val searchIndexQueue: SearchIndexQueue,
+    private val history: ResourceHistoryRecorder,
 ) {
     /** Publishes the resource's current version and makes it the one served on the public RDF routes. */
     @Transactional
     fun publish(resourceType: ResourceType, catalogId: String, id: String): VersionedResource {
         val store = registry.store(resourceType)
-        val resource = catalogResourceService.findById(resourceType, catalogId, id)
+        val resource = catalogResourceService.lockForChange(resourceType, catalogId, id)
         val version = catalogResourceService.currentVersion(resourceType, resource)
 
         if (resource.published && resource.latestPublishedVersionId == version.id) {
@@ -32,9 +34,12 @@ class PublicationService(
         // Evaluate before saving published=true — otherwise every publish looks like a first publish.
         val isFirstPublishInCatalog = !store.hasPublished(catalogId)
         val now = CatalogResourceService.now()
+        val archives = registry.metadata(resourceType).archivable && !version.archived
+        val renumbers = archives && version.versionMajor == 0
+        val beforeRenumber = if (renumbers) history.snapshot(resourceType, version) else null
 
-        if (registry.metadata(resourceType).archivable && !version.archived) {
-            if (version.versionMajor == 0) version.version = FIRST_PUBLISHED_VERSION
+        if (archives) {
+            if (renumbers) version.version = FIRST_PUBLISHED_VERSION
             version.archived = true
         }
         version.published = true
@@ -50,6 +55,7 @@ class PublicationService(
         resource.latestPublishedVersionId = savedVersion.id
         resource.lastModified = now
         val saved = store.save(resource)
+        if (beforeRenumber != null) history.record(resourceType, saved, beforeRenumber, history.snapshot(resourceType, savedVersion), now)
         searchIndexQueue.enqueue(resourceType, catalogId, id)
 
         eventPublisher.publishEvent(
@@ -67,7 +73,7 @@ class PublicationService(
     @Transactional
     fun unpublish(resourceType: ResourceType, catalogId: String, id: String): VersionedResource {
         val store = registry.store(resourceType)
-        val resource = catalogResourceService.findById(resourceType, catalogId, id)
+        val resource = catalogResourceService.lockForChange(resourceType, catalogId, id)
 
         if (!resource.published) {
             throw BadRequestException("Resource $id in catalog $catalogId is not published")

@@ -38,6 +38,14 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    fun `a change without an identified user maps to 500`() {
+        val problem = handler.handleUnidentifiedUserException(UnidentifiedUserException("no user"))
+
+        assertEquals(500, problem.status)
+        assertEquals("no user", problem.detail)
+    }
+
+    @Test
     fun `validation failures are reported as a list of field errors`() {
         val bindingResult = mock<BindingResult> {
             on { fieldErrors } doReturn listOf(FieldError("informationModel", "title", "Cannot be blank"))

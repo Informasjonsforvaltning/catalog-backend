@@ -16,6 +16,7 @@ import no.fdk.catalogbackend.core.publication.PublicationService
 import no.fdk.catalogbackend.core.search.SearchService
 import no.fdk.catalogbackend.core.service.CatalogResourceService
 import no.fdk.catalogbackend.core.service.JsonPatchService
+import no.fdk.catalogbackend.core.service.VersionChange
 import no.fdk.catalogbackend.core.service.VersionedResource
 import no.fdk.catalogbackend.core.spi.ResourceMapper
 import org.springframework.http.ResponseEntity
@@ -100,20 +101,20 @@ class CatalogResourceOperations(
         mapper: ResourceMapper<V>,
         validate: (V) -> Unit = {},
     ): ResourceResponse<V> {
-        val current = service.findCurrent(resourceType, catalogId, id)
-        val patched = if (current.version.archived) {
-            patchService.patch(current.toResponse(mapper), operations, mapper.mutableAfterArchivePaths) {
-                "Path(s) $it cannot be changed on an archived version."
+        val updated = service.update(resourceType, catalogId, id) { current ->
+            val patched = if (current.version.archived) {
+                patchService.patch(current.toResponse(mapper), operations, mapper.mutableAfterArchivePaths) {
+                    "Path(s) $it cannot be changed on an archived version."
+                }
+            } else {
+                patchService.patch(current.toResponse(mapper), operations, OPEN_VERSION_PATHS) {
+                    "Path(s) $it cannot be changed, only ${OPEN_VERSION_PATHS.sorted().joinToString(" and ")}."
+                }
             }
-        } else {
-            patchService.patch(current.toResponse(mapper), operations, OPEN_VERSION_PATHS) {
-                "Path(s) $it cannot be changed, only ${OPEN_VERSION_PATHS.sorted().joinToString(" and ")}."
-            }
+            val values = patchService.read(patched, CONTENT, mapper.valuesClass)
+            validate(values)
+            VersionChange(mapper.toPayload(values), patchService.read(patched, VERSION_NUMBER, SemVer::class.java))
         }
-        val values = patchService.read(patched, CONTENT, mapper.valuesClass)
-        val number = patchService.read(patched, VERSION_NUMBER, SemVer::class.java)
-        validate(values)
-        val updated = service.update(resourceType, catalogId, id, mapper.toPayload(values), number)
         publicationService.triggerHarvestIfPublished(resourceType, catalogId, updated.changesPublicRdf())
         return updated.toResponse(mapper)
     }
