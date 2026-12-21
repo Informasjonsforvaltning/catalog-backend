@@ -58,7 +58,7 @@ class ArchivingFakeResourceController(private val operations: CatalogResourceOpe
         @PathVariable id: String,
         @Valid @RequestBody operations: List<JsonPatchOperation>,
     ): ResponseEntity<ResourceResponse<FakeValues>> = ResponseEntity.ok(
-        this.operations.patch(ARCHIVING_FAKE_RESOURCE, catalogId, id, operations, mapper),
+        this.operations.patch(ARCHIVING_FAKE_RESOURCE, catalogId, id, operations, mapper, validatePublishable = ::requireTitle),
     )
 
     @PreAuthorize(Authorities.WRITE)
@@ -71,7 +71,7 @@ class ArchivingFakeResourceController(private val operations: CatalogResourceOpe
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/publish", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun publish(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<ResourceResponse<FakeValues>> =
-        ResponseEntity.ok(operations.publish(ARCHIVING_FAKE_RESOURCE, catalogId, id, mapper))
+        ResponseEntity.ok(operations.publish(ARCHIVING_FAKE_RESOURCE, catalogId, id, mapper, ::requireTitle))
 
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/unpublish", produces = [MediaType.APPLICATION_JSON_VALUE])
@@ -81,7 +81,7 @@ class ArchivingFakeResourceController(private val operations: CatalogResourceOpe
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/archive", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun archive(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<ResourceResponse<FakeValues>> =
-        ResponseEntity.ok(operations.archive(ARCHIVING_FAKE_RESOURCE, catalogId, id, mapper))
+        ResponseEntity.ok(operations.archive(ARCHIVING_FAKE_RESOURCE, catalogId, id, mapper, ::requireTitle))
 
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/versions")

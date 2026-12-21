@@ -91,7 +91,8 @@ class CatalogResourceOperations(
 
     /**
      * Applies a JSON Patch to the current version, addressed as in [ResourceResponse]. An open version accepts changes
-     * to `/content` and `/version/number`, and archived archived one only to the mapper's `mutableAfterArchivePaths`.
+     * to `/content` and `/version/number`, and an archived one only to the mapper's `mutableAfterArchivePaths`.
+     * [validatePublishable] also runs when the version is the one served publicly, as on publish.
      */
     fun <V : Any> patch(
         resourceType: ResourceType,
@@ -100,6 +101,7 @@ class CatalogResourceOperations(
         operations: List<JsonPatchOperation>,
         mapper: ResourceMapper<V>,
         validate: (V) -> Unit = {},
+        validatePublishable: (V) -> Unit = {},
     ): ResourceResponse<V> {
         val updated = service.update(resourceType, catalogId, id) { current ->
             val patched = if (current.version.archived) {
@@ -113,14 +115,21 @@ class CatalogResourceOperations(
             }
             val values = patchService.read(patched, CONTENT, mapper.valuesClass)
             validate(values)
+            if (current.changesPublicRdf()) validatePublishable(values)
             VersionChange(mapper.toPayload(values), patchService.read(patched, VERSION_NUMBER, SemVer::class.java))
         }
         publicationService.triggerHarvestIfPublished(resourceType, catalogId, updated.changesPublicRdf())
         return updated.toResponse(mapper)
     }
 
-    fun <V : Any> archive(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
-        service.archive(resourceType, catalogId, id).toResponse(mapper)
+    /** Archives the current version once [validatePublishable] accepts its content. */
+    fun <V : Any> archive(
+        resourceType: ResourceType,
+        catalogId: String,
+        id: String,
+        mapper: ResourceMapper<V>,
+        validatePublishable: (V) -> Unit = {},
+    ): ResourceResponse<V> = service.archive(resourceType, catalogId, id) { validatePublishable(mapper.toValues(it)) }.toResponse(mapper)
 
     /** Creates the next version of an archivable type's resource, see [CatalogResourceService.createVersion]. */
     fun createVersion(resourceType: ResourceType, catalogId: String, pathSegment: String, id: String): ResponseEntity<Void> {
@@ -132,8 +141,15 @@ class CatalogResourceOperations(
         service.deleteVersion(resourceType, catalogId, id, versionId)
     }
 
-    fun <V : Any> publish(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
-        publicationService.publish(resourceType, catalogId, id).toResponse(mapper)
+    /** Publishes the current version once [validatePublishable] accepts its content, unless it is already archived. */
+    fun <V : Any> publish(
+        resourceType: ResourceType,
+        catalogId: String,
+        id: String,
+        mapper: ResourceMapper<V>,
+        validatePublishable: (V) -> Unit = {},
+    ): ResourceResponse<V> =
+        publicationService.publish(resourceType, catalogId, id) { validatePublishable(mapper.toValues(it)) }.toResponse(mapper)
 
     fun <V : Any> unpublish(resourceType: ResourceType, catalogId: String, id: String, mapper: ResourceMapper<V>): ResourceResponse<V> =
         publicationService.unpublish(resourceType, catalogId, id).toResponse(mapper)

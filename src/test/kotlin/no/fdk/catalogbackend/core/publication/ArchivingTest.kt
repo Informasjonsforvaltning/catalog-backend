@@ -300,6 +300,47 @@ class ArchivingTest(
     }
 
     @Test
+    fun `archive and publish of an open version check its payload`() {
+        val id = register()
+        val checked = mutableListOf<Any?>()
+
+        service.archive(ARCHIVING_FAKE_RESOURCE, catalogId, id) { checked += it?.get("title") }
+        service.createVersion(ARCHIVING_FAKE_RESOURCE, catalogId, id)
+        publicationService.publish(ARCHIVING_FAKE_RESOURCE, catalogId, id) { checked += it?.get("title") }
+
+        assertEquals(listOf<Any?>("First", "First"), checked)
+    }
+
+    @Test
+    fun `a failing check leaves the version open`() {
+        val id = register()
+
+        assertFailsWith<BadRequestException> {
+            service.archive(ARCHIVING_FAKE_RESOURCE, catalogId, id) { throw BadRequestException("Not publishable") }
+        }
+        assertFailsWith<BadRequestException> {
+            publicationService.publish(ARCHIVING_FAKE_RESOURCE, catalogId, id) { throw BadRequestException("Not publishable") }
+        }
+
+        val version = service.findCurrent(ARCHIVING_FAKE_RESOURCE, catalogId, id).version
+        assertFalse(version.archived)
+        assertFalse(version.published)
+        assertEquals(SemVer(0, 1, 0), version.version)
+    }
+
+    @Test
+    fun `publishing a version archived earlier is not checked again`() {
+        val id = register()
+        service.archive(ARCHIVING_FAKE_RESOURCE, catalogId, id)
+
+        val (_, version) = publicationService.publish(ARCHIVING_FAKE_RESOURCE, catalogId, id) {
+            throw BadRequestException("Rules changed since the version was frozen")
+        }
+
+        assertTrue(version.published)
+    }
+
+    @Test
     fun `a resource with an archived, never published version cannot be deleted`() {
         val id = register()
         service.archive(ARCHIVING_FAKE_RESOURCE, catalogId, id)

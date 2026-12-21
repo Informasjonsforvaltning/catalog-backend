@@ -1,6 +1,7 @@
 package no.fdk.catalogbackend.resource.informationmodel.rdf
 
 import no.fdk.catalogbackend.config.ApplicationProperties
+import no.fdk.catalogbackend.core.model.SemVer
 import no.fdk.catalogbackend.core.persistence.CatalogResourceEntity
 import no.fdk.catalogbackend.core.persistence.ResourceVersionEntity
 import no.fdk.catalogbackend.core.rdf.addContactPoints
@@ -54,12 +55,17 @@ class InformationModelRdfWriter(
         model.setNsPrefix("owl", OWL.getURI())
 
         val values = objectMapper.convertValue(version.data ?: emptyMap<String, Any?>(), InformationModelValues::class.java)
-        val organizationUri = organizationUri(resource.catalogId)
         val resourceUri = resource.uri ?: resourceUriService.resourceUri(INFORMATION_MODEL, resource.id)
+        writeModel(model, resourceUri, resource.catalogId, version.version, values)
+    }
+
+    /** Writes [values] as version [version] of the information model [resourceUri] in [catalogId]. */
+    fun writeModel(model: Model, resourceUri: String, catalogId: String, version: SemVer, values: InformationModelValues) {
+        val organizationUri = organizationUri(catalogId)
 
         model.safeCreateResource(organizationUri)
             .addProperty(RDF.type, FOAF.Agent)
-            .addProperty(DCTerms.identifier, resource.catalogId)
+            .addProperty(DCTerms.identifier, catalogId)
 
         model.safeCreateResource(resourceUri)
             .addProperty(RDF.type, MODELLDCATNO.InformationModel)
@@ -68,7 +74,7 @@ class InformationModelRdfWriter(
             .safeAddLocalizedString(DCTerms.description, values.description)
             .safeAddLinkedProperty(ADMS.status, values.status)
             .safeAddLinkedProperty(FOAF.homepage, values.homepage)
-            .safeAddStringLiteral(OWL.versionInfo, version.version.toString())
+            .safeAddStringLiteral(OWL.versionInfo, version.toString())
             .safeAddLinkedProperty(DCTerms.creator, values.creator)
             .safeAddLinkedProperties(DCTerms.subject, values.subjects)
             .safeAddRelations(values.relations)

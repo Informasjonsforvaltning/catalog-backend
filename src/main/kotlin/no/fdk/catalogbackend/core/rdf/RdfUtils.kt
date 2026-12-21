@@ -4,11 +4,15 @@ import no.fdk.catalogbackend.core.model.ContactPoint
 import no.fdk.catalogbackend.core.model.LocalizedStrings
 import no.fdk.catalogbackend.core.model.ResourceRelation
 import org.apache.jena.datatypes.xsd.XSDDatatype
+import org.apache.jena.irix.IRIs
 import org.apache.jena.rdf.model.Literal
 import org.apache.jena.rdf.model.Model
 import org.apache.jena.rdf.model.Property
 import org.apache.jena.rdf.model.Resource
 import org.apache.jena.riot.Lang
+import org.apache.jena.riot.RDFParser
+import org.apache.jena.riot.RiotException
+import org.apache.jena.riot.system.ErrorHandler
 import org.apache.jena.vocabulary.DCAT
 import org.apache.jena.vocabulary.RDF
 import org.apache.jena.vocabulary.VCARD4
@@ -94,21 +98,20 @@ fun Resource.safeAddRelations(relations: List<ResourceRelation>?): Resource {
     return this
 }
 
+/** The XSD type of a year, year and month, or date, or null when [value] is none of them. */
+private fun flexibleDateType(value: String): XSDDatatype? = when (value.length) {
+    4 -> XSDDatatype.XSDgYear
+    7 -> XSDDatatype.XSDgYearMonth
+    10 -> XSDDatatype.XSDdate
+    else -> null
+}?.takeIf { it.isValid(value) }
+
+/** Whether [this] is a year, year and month, or date that [safeAddFlexibleDateLiteral] writes. */
+fun String.isValidFlexibleDate(): Boolean = flexibleDateType(this) != null
+
 fun Resource.safeAddFlexibleDateLiteral(property: Property, value: String?): Resource {
     if (value.isNullOrEmpty()) return this
-    val xsdType = when (value.length) {
-        4 -> XSDDatatype.XSDgYear
-
-        7 -> XSDDatatype.XSDgYearMonth
-
-        10 -> XSDDatatype.XSDdate
-
-        else -> {
-            logger.warn("Skipping invalid date for {}: {}", property.uri, value)
-            return this
-        }
-    }
-    if (!xsdType.isValid(value)) {
+    val xsdType = flexibleDateType(value) ?: run {
         logger.warn("Skipping invalid date for {}: {}", property.uri, value)
         return this
     }
@@ -153,6 +156,28 @@ fun Model.createRDFResponse(lang: Lang): String = StringWriter().use { out ->
     write(out, lang.name)
     out.toString()
 }
+
+/** Why [this] model cannot be written as [lang] and read back without parse errors, or null when it can. */
+fun Model.roundTripError(lang: Lang): String? = runCatching {
+    RDFParser
+        .fromString(createRDFResponse(lang), lang)
+        .errorHandler(ErrorsOnly)
+        .toModel()
+}.exceptionOrNull()?.let { it.message ?: it.javaClass.simpleName }
+
+/** Throws on parse errors and ignores warnings. Turtle only warns about bad IRIs, so check those with [isRdfIri]. */
+private object ErrorsOnly : ErrorHandler {
+    override fun warning(message: String, line: Long, col: Long) = Unit
+
+    override fun error(message: String, line: Long, col: Long): Unit = throw RiotException(position(message, line, col))
+
+    override fun fatal(message: String, line: Long, col: Long): Unit = throw RiotException(position(message, line, col))
+
+    private fun position(message: String, line: Long, col: Long) = if (line < 0) message else "[line: $line, col: $col] $message"
+}
+
+/** Whether Jena accepts [this] as an RDF IRI, as its RDF/XML parser requires, opaque ones like `mailto:` included. */
+fun String.isRdfIri(): Boolean = IRIs.check(this)
 
 fun Model.safeCreateResource(value: String? = null): Resource = try {
     value
