@@ -22,7 +22,7 @@ class PublicationService(
 ) {
     /** Publishes the resource's current version and makes it the one served on the public RDF routes. */
     @Transactional
-    fun publish(resourceType: ResourceType, catalogId: String, id: String): VersionedResource {
+    fun publish(resourceType: ResourceType, catalogId: String, id: String, check: (Map<String, Any?>?) -> Unit = {}): VersionedResource {
         val store = registry.store(resourceType)
         val resource = catalogResourceService.lockForChange(resourceType, catalogId, id)
         val version = catalogResourceService.currentVersion(resourceType, resource)
@@ -30,6 +30,7 @@ class PublicationService(
         if (resource.published && resource.latestPublishedVersionId == version.id) {
             throw BadRequestException("Resource $id in catalog $catalogId is already published")
         }
+        if (!version.archived) check(version.data)
 
         // Evaluate before saving published=true — otherwise every publish looks like a first publish.
         val isFirstPublishInCatalog = !store.hasPublished(catalogId)

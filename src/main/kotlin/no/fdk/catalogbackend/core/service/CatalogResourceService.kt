@@ -141,9 +141,9 @@ class CatalogResourceService(
         searchIndexQueue.enqueue(resourceType, catalogId, id)
     }
 
-    /** Archives the current version without publishing it. */
+    /** Archives the current version without publishing it, once [check] accepts its payload. */
     @Transactional
-    fun archive(resourceType: ResourceType, catalogId: String, id: String): VersionedResource {
+    fun archive(resourceType: ResourceType, catalogId: String, id: String, check: (Map<String, Any?>?) -> Unit = {}): VersionedResource {
         requireArchiving(resourceType)
         val resource = lockForChange(resourceType, catalogId, id)
         val now = now()
@@ -152,6 +152,7 @@ class CatalogResourceService(
         if (current.archived) {
             throw BadRequestException("Version ${current.version} of resource $id in catalog $catalogId is already archived")
         }
+        check(current.data)
         current.archived = true
         current.lastModified = now
 

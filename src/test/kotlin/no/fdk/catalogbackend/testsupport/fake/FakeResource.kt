@@ -18,6 +18,7 @@ import no.fdk.catalogbackend.core.spi.ResourceRdfWriter
 import no.fdk.catalogbackend.core.spi.ResourceSearchDefinition
 import no.fdk.catalogbackend.core.spi.ResourceTypeMetadata
 import no.fdk.catalogbackend.core.spi.SearchTextField
+import no.fdk.catalogbackend.exception.BadRequestException
 import org.apache.jena.rdf.model.Model
 import org.apache.jena.rdf.model.ResourceFactory
 import org.apache.jena.vocabulary.DCAT
@@ -64,6 +65,11 @@ class FakeResourceMetadata : ResourceTypeMetadata {
 }
 
 data class FakeValues(val title: String? = null, val description: String? = null, val internalNote: String? = null)
+
+/** Both fake types need a title to be published or archived. */
+fun requireTitle(values: FakeValues) {
+    if (values.title.isNullOrBlank()) throw BadRequestException("A title is required to publish or archive")
+}
 
 /** Shared by both fake types; [mutableAfterArchivePaths] only matters for the archiving one. */
 abstract class FakeMapper(override val resourceType: ResourceType, override val mutableAfterArchivePaths: Set<String> = emptySet()) :

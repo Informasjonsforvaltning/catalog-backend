@@ -16,6 +16,7 @@ import no.fdk.catalogbackend.testsupport.jwt.OTHER_CATALOG_ID
 import no.fdk.catalogbackend.testsupport.startMockServer
 import no.fdk.catalogbackend.testsupport.stopMockServer
 import org.hamcrest.Matchers.containsInAnyOrder
+import org.hamcrest.Matchers.containsString
 import org.hamcrest.Matchers.hasItem
 import org.hamcrest.Matchers.not
 import org.junit.jupiter.api.AfterAll
@@ -495,6 +496,56 @@ class InformationModelContractTest(
                 jsonPath("$.version.latestPublished") { value(true) }
                 jsonPath("$.version.archived") { value(false) }
             }
+    }
+
+    @Test
+    fun `a model without a title or with an invalid uri is not published`() {
+        val location = createModel("""{"content":{"description":{"nb":"Uten tittel"},"homepage":"example.com"}}""")
+
+        mockMvc
+            .post("$location/publish") { header(HttpHeaders.AUTHORIZATION, bearer()) }
+            .andExpect {
+                status { isBadRequest() }
+                jsonPath("$.detail") { value(containsString("/content/title is required")) }
+                jsonPath("$.detail") { value(containsString("/content/homepage is not a valid absolute URI: example.com")) }
+            }
+        mockMvc
+            .get(location) { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect { jsonPath("$.published") { value(false) } }
+    }
+
+    @Test
+    fun `a null list entry is rejected on register and patch, so the validator never sees one`() {
+        mockMvc
+            .post("/catalogs/$CATALOG_ID/information-models") {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"content":{"title":{"nb":"Modell"},"contactPoints":[null]}}"""
+            }.andExpect { status { isBadRequest() } }
+
+        val location = createModel()
+        mockMvc
+            .patch(location) {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content = """[{"op":"add","path":"/content/contactPoints","value":[null]}]"""
+            }.andExpect { status { isBadRequest() } }
+    }
+
+    @Test
+    fun `a published model cannot be patched into an unpublishable state`() {
+        val location = createModel()
+        mockMvc.post("$location/publish") { header(HttpHeaders.AUTHORIZATION, bearer()) }.andExpect { status { isOk() } }
+
+        mockMvc
+            .patch(location) {
+                header(HttpHeaders.AUTHORIZATION, bearer())
+                contentType = MediaType.APPLICATION_JSON
+                content = """[{"op":"add","path":"/content/homepage","value":"example.com"}]"""
+            }.andExpect { status { isBadRequest() } }
+        mockMvc
+            .get(location) { header(HttpHeaders.AUTHORIZATION, bearer(Access.ORG_READ)) }
+            .andExpect { jsonPath("$.content.homepage") { doesNotExist() } }
     }
 
     @Test

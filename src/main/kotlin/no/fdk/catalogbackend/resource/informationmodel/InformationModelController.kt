@@ -25,7 +25,11 @@ import org.springframework.web.bind.annotation.RestController
 @Tag(name = "Information models")
 @RestController
 @RequestMapping("/catalogs/{catalogId}/information-models")
-class InformationModelController(private val operations: CatalogResourceOperations, private val mapper: InformationModelMapper) {
+class InformationModelController(
+    private val operations: CatalogResourceOperations,
+    private val mapper: InformationModelMapper,
+    private val validator: InformationModelValidator,
+) {
     @Operation(summary = "List information models in a catalog")
     @PreAuthorize(Authorities.READ)
     @GetMapping(produces = [MediaType.APPLICATION_JSON_VALUE])
@@ -86,7 +90,8 @@ class InformationModelController(private val operations: CatalogResourceOperatio
 
     @Operation(
         summary = "Patch the current version of an information model (RFC 6902)",
-        description = "Paths address the response shape: /content/** and /version/number on an open version.",
+        description = "Paths address the response shape: /content/** and /version/number on an open version. " +
+            "A published model must stay publishable, see publish.",
     )
     @PreAuthorize(Authorities.WRITE)
     @PatchMapping("/{id}", consumes = [MediaType.APPLICATION_JSON_VALUE], produces = [MediaType.APPLICATION_JSON_VALUE])
@@ -94,8 +99,11 @@ class InformationModelController(private val operations: CatalogResourceOperatio
         @PathVariable catalogId: String,
         @PathVariable id: String,
         @Valid @RequestBody operations: List<JsonPatchOperation>,
-    ): ResponseEntity<InformationModelResponse> =
-        ResponseEntity.ok(InformationModelResponse(this.operations.patch(INFORMATION_MODEL, catalogId, id, operations, mapper)))
+    ): ResponseEntity<InformationModelResponse> = ResponseEntity.ok(
+        InformationModelResponse(
+            this.operations.patch(INFORMATION_MODEL, catalogId, id, operations, mapper, validatePublishable = publishable(catalogId)),
+        ),
+    )
 
     @Operation(summary = "Delete an information model")
     @PreAuthorize(Authorities.WRITE)
@@ -105,15 +113,21 @@ class InformationModelController(private val operations: CatalogResourceOperatio
         return ResponseEntity.noContent().build()
     }
 
-    @Operation(summary = "Publish an information model and trigger harvest")
+    @Operation(
+        summary = "Publish an information model and trigger harvest",
+        description = "400 unless the model has a title, every URI, date and email in it is valid, every telephone number has a digit, " +
+            "and its content writes as Turtle and RDF/XML that read back, so its RDF is complete and valid.",
+    )
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/publish", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun publish(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelResponse> =
-        ResponseEntity.ok(InformationModelResponse(operations.publish(INFORMATION_MODEL, catalogId, id, mapper)))
+        ResponseEntity.ok(InformationModelResponse(operations.publish(INFORMATION_MODEL, catalogId, id, mapper, publishable(catalogId))))
 
     @Operation(summary = "Unpublish an information model and trigger harvest")
     @PreAuthorize(Authorities.WRITE)
     @PostMapping("/{id}/unpublish", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun unpublish(@PathVariable catalogId: String, @PathVariable id: String): ResponseEntity<InformationModelResponse> =
         ResponseEntity.ok(InformationModelResponse(operations.unpublish(INFORMATION_MODEL, catalogId, id, mapper)))
+
+    private fun publishable(catalogId: String): (InformationModelValues) -> Unit = { validator.validatePublishable(catalogId, it) }
 }
